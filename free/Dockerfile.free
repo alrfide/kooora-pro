@@ -1,0 +1,29 @@
+# KOOORA PRO — صورة الإطلاق المجاني (نسخة واحدة، بلا أي خدمة خارجية مدفوعة)
+# سياق البناء هو جذر المشروع. مبنية على deploy/Dockerfile مع فروق مقصودة:
+#  - لا تُثبَّت برامج تشغيل PostgreSQL/Redis: نواة المنصة — بما فيها موقّع
+#    Web Push (integration/push_delivery.py) — مكتبة Python القياسية فقط،
+#    والمسار المجاني يستخدم SQLite وجلسات ذاكرة، فلا حاجة لأي تبعية.
+#  - نقطة الدخول free/start-free.sh بدل الخادم المباشر: مزامنة أولى عند
+#    الفراغ + عامل Push اختياري + حلقة إعادة مزامنة كل 15 دقيقة + الخادم.
+#  - قيم افتراضية صادقة للنسخة الواحدة: APP_TOPOLOGY=single حتى تقول
+#    الجاهزية الحقيقة (لا تعدّد نسخ على المستوى المجاني).
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 \
+    DATA_PROVIDER=espn APP_TOPOLOGY=single \
+    KOOORA_PRIMARY_BACKEND=sqlite MONETIZATION_MODE=off
+WORKDIR /app
+COPY frontend ./frontend
+COPY integration ./integration
+COPY database ./database
+COPY scripts ./scripts
+COPY free ./free
+RUN mkdir -p /app/database \
+ && chmod +x /app/free/start-free.sh \
+ && useradd --create-home --uid 10001 kooora \
+ && chown -R kooora:kooora /app
+USER kooora
+EXPOSE 8080
+# مهلة بدء سخية: المزامنة الأولى تسبق إقلاع الخادم عند أول نشر.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=120s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8080')+'/api/health/ready', timeout=2)" || exit 1
+ENTRYPOINT ["/app/free/start-free.sh"]

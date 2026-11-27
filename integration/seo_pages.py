@@ -1,0 +1,784 @@
+"""Phase 7 (surpass plan): server-rendered deep-link pages + sitemap index.
+
+Iteration 50 shipped shell-level SEO: a single sitemap of SPA query links
+(``/?match=`` …) and organisation-level JSON-LD. Phase 7 adds the real
+thing — lightweight server-rendered HTML pages with their own URLs:
+
+- ``/match/<id>``   one page per stored fixture (SportsEvent JSON-LD)
+- ``/team/<slug>``  one page per team with stored matches (SportsTeam)
+- ``/player/<id>``  one page per player with persisted data (Person)
+- ``/league/<slug>`` one page per league (SportsLeague, standings + fixtures)
+
+and turns ``/sitemap.xml`` into a sitemap **index** whose children are
+``/sitemap-main.xml`` (home, sections and the legacy shell links),
+``/sitemap-matches.xml``, ``/sitemap-teams.xml``, ``/sitemap-players.xml``
+and ``/sitemap-leagues.xml`` — each far below the 50,000-URL protocol
+limit.
+
+Content threshold (plan gate): a page is only *indexable* when it carries
+sufficient real stored content —
+
+- matches: real stored fixtures only (``demo`` flag false, source not
+  ``demo``). Demo fixtures keep a labelled, ``noindex`` page so existing
+  links never break, and never enter a sitemap.
+- players: at least one stored *appearance* (starter or substitute in a
+  persisted lineup; ratings only exist for appeared players, so they are
+  a subset). Squad-only players get a ``noindex`` page when visited and
+  are excluded from the sitemap; unknown players 404.
+- teams / leagues: at least one real stored match.
+
+Everything rendered here comes from the local stores (primary match
+catalogue + canonical source records persisted by Phases 1–2). Nothing is
+inferred: venue is shown only when a stored record carries it (the ESPN
+scoreboard/summary persistence does not store one, so it is normally
+absent), and no attendance, ticket or offer data is ever emitted.
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+import time
+import urllib.parse
+from typing import Any
+
+FINAL_STATUSES = {'FT', 'AET', 'PEN'}
+LIVE_STATUSES = {'1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'}
+STATUS_AR = {
+    'NS': 'لم تبدأ بعد', 'TBD': 'لم يُحدد', 'FT': 'انتهت', 'AET': 'انتهت بعد وقت إضافي',
+    'PEN': 'انتهت بركلات الترجيح', '1H': 'الشوط الأول — مباشر', '2H': 'الشوط الثاني — مباشر',
+    'HT': 'استراحة الشوطين — مباشر', 'ET': 'وقت إضافي — مباشر', 'BT': 'استراحة — مباشر',
+    'P': 'ركلات ترجيح — مباشر', 'LIVE': 'مباشر', 'POSTP': 'مؤجلة', 'CANC': 'ملغاة',
+    'ABD': 'مهجورة', 'SUSP': 'موقوفة', 'INT': 'منقطة',
+}
+EVENT_AR = {
+    'goal': 'هدف', 'penalty_goal': 'هدف من ركلة جزاء', 'own_goal': 'هدف عكسي',
+    'yellow_card': 'بطاقة صفراء', 'red_card': 'بطاقة حمراء',
+    'substitution': 'تبديل', 'assist': 'تمريرة حاسمة',
+}
+
+# ---------------------------------------------------------------------------
+# Identity / slug helpers
+# ---------------------------------------------------------------------------
+
+def slugify(text: Any) -> str:
+    """URL slug: casefolded, alphanumerics kept (Unicode-aware), runs of
+    anything else collapsed to single dashes."""
+    value = str(text or '').strip().casefold()
+    value = ''.join(ch if (ch.isalnum() or ch in '-_') else '-' for ch in value)
+    return re.sub(r'-{2,}', '-', value).strip('-') or 'x'
+
+
+def team_slug(team_id: Any) -> str:
+    value = str(team_id or '')
+    return slugify(value[len('team:'):] if value.startswith('team:') else value)
+
+
+def league_slug(league_id: Any) -> str:
+    value = str(league_id or '')
+    return slugify(value[len('league:'):] if value.startswith('league:') else value)
+
+
+def player_id_for(name: Any, team: Any) -> str:
+    """Player identity in this platform is (name, team) — the same key the
+    profile API, top-scorers and ratings use."""
+    return slugify(name) + '--' + slugify(team)
+
+
+def is_real_match(match: dict) -> bool:
+    """A real stored fixture: not flagged demo and not demo-sourced."""
+    return not match.get('demo') and str(match.get('source') or '') != 'demo'
+
+
+def _date_of(iso: Any) -> str | None:
+    value = str(iso or '')[:10]
+    return value if re.match(r'^\d{4}-\d{2}-\d{2}$', value) else None
+
+
+def _updated_date(updated_at: Any) -> str | None:
+    try:
+        return time.strftime('%Y-%m-%d', time.gmtime(int(updated_at)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Store assembly (single passes over the local stores)
+# ---------------------------------------------------------------------------
+
+def load_matches(conn) -> list[dict]:
+    """All stored match payloads with their row ``updated_at`` attached."""
+    out = []
+    for row in conn.execute('SELECT payload, updated_at FROM matches ORDER BY kickoff DESC'):
+        try:
+            payload = json.loads(row['payload'])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(payload, dict):
+            payload['_updated_at'] = row['updated_at']
+            out.append(payload)
+    return out
+
+
+def build_player_index(store, matches_by_id: dict) -> dict:
+    """One pass over persisted lineups -> {player_id: identity + counts}.
+
+    Identity (position/number) follows the most recent stored appearance,
+    mirroring ``player_data.build_player_profile``.
+    """
+    index: dict[str, dict] = {}
+    for row in store.source_records('espn', 'lineup'):
+        payload = row['payload']
+        team = str(payload.get('team') or '')
+        match_id = str(payload.get('fixture_id') or '')
+        kickoff = str((matches_by_id.get(match_id) or {}).get('kickoff') or '')
+        for entry in payload.get('players') or []:
+            name = str(entry.get('name') or '').strip()
+            if not name:
+                continue
+            pid = player_id_for(name, team)
+            slot = index.setdefault(pid, {
+                'id': pid, 'name': name, 'team': team, 'appearances': 0,
+                'starts': 0, 'position': None, 'number': None,
+                '_kickoff': '', 'lastmod': None})
+            if entry.get('starter') or entry.get('subbed_in'):
+                slot['appearances'] += 1
+                if entry.get('starter'):
+                    slot['starts'] += 1
+                day = _date_of(kickoff)
+                if day and (slot['lastmod'] is None or day > slot['lastmod']):
+                    slot['lastmod'] = day
+            if kickoff >= slot['_kickoff']:
+                slot['_kickoff'] = kickoff
+                slot['position'] = entry.get('position')
+                slot['number'] = entry.get('number')
+    for slot in index.values():
+        slot.pop('_kickoff', None)
+    return index
+
+
+def player_qualifies(slot: dict) -> bool:
+    """Indexable threshold: at least one stored appearance (a rating can
+    only exist for an appeared player, so ratings are covered)."""
+    return int(slot.get('appearances') or 0) >= 1
+
+
+def build_team_directory(conn, matches: list[dict]) -> dict:
+    """{team_slug: team facts + stored matches + logo} from the catalogue."""
+    directory: dict[str, dict] = {}
+    for row in conn.execute('SELECT id, name, country FROM teams ORDER BY name'):
+        directory[team_slug(row['id'])] = {
+            'id': str(row['id']), 'slug': team_slug(row['id']),
+            'name': row['name'], 'country': row['country'] or '',
+            'logo': None, 'matches': [], 'real_matches': 0, 'lastmod': None,
+            'leagues': {}}
+    for match in matches:
+        for side in ('home', 'away'):
+            name = str(match.get(side) or '')
+            if not name:
+                continue
+            slug = slugify(name)
+            slot = directory.get(slug)
+            if slot is None:
+                slot = directory[slug] = {
+                    'id': 'team:' + slug, 'slug': slug, 'name': name,
+                    'country': match.get('country') or '', 'logo': None,
+                    'matches': [], 'real_matches': 0, 'lastmod': None, 'leagues': {}}
+            slot['matches'].append(match)
+            if is_real_match(match):
+                slot['real_matches'] += 1
+            logo = match.get(side + '_logo')
+            if logo and not slot['logo']:
+                slot['logo'] = logo
+            day = _updated_date(match.get('_updated_at'))
+            if day and (slot['lastmod'] is None or day > slot['lastmod']):
+                slot['lastmod'] = day
+            lid = str(match.get('league') or '')
+            if lid:
+                slot['leagues'][league_slug('league:' + slugify(lid))] = lid
+    return directory
+
+
+def build_league_directory(conn, matches: list[dict]) -> dict:
+    """{league_slug: league facts + stored matches} from the catalogue."""
+    directory: dict[str, dict] = {}
+    for row in conn.execute('SELECT id, name, country FROM leagues ORDER BY name'):
+        directory[league_slug(row['id'])] = {
+            'id': str(row['id']), 'slug': league_slug(row['id']),
+            'name': row['name'], 'country': row['country'] or '',
+            'espn_slug': None, 'matches': [], 'real_matches': 0, 'lastmod': None}
+    for match in matches:
+        slug = league_slug('league:' + slugify(match.get('league')))
+        slot = directory.get(slug)
+        if slot is None:
+            continue
+        slot['matches'].append(match)
+        if is_real_match(match):
+            slot['real_matches'] += 1
+        if match.get('espn_slug') and not slot['espn_slug']:
+            slot['espn_slug'] = match['espn_slug']
+        day = _updated_date(match.get('_updated_at'))
+        if day and (slot['lastmod'] is None or day > slot['lastmod']):
+            slot['lastmod'] = day
+    return directory
+
+
+def compute_table(matches: list[dict]) -> list[dict]:
+    """League table computed from stored final results only (the same
+    honest fallback /api/stats/standings uses), labelled as such by the
+    caller."""
+    table: dict[str, dict] = {}
+    for match in matches:
+        if str(match.get('status')) not in FINAL_STATUSES:
+            continue
+        hs, as_ = match.get('home_score'), match.get('away_score')
+        if hs is None or as_ is None:
+            continue
+        for side, gf, ga in (('home', hs, as_), ('away', as_, hs)):
+            name = str(match.get(side) or '')
+            if not name:
+                continue
+            row = table.setdefault(name, {'team': name, 'played': 0, 'won': 0,
+                                          'drawn': 0, 'lost': 0, 'gf': 0,
+                                          'ga': 0, 'gd': 0, 'points': 0})
+            row['played'] += 1
+            row['gf'] += gf
+            row['ga'] += ga
+            if gf > ga:
+                row['won'] += 1
+                row['points'] += 3
+            elif gf == ga:
+                row['drawn'] += 1
+                row['points'] += 1
+            else:
+                row['lost'] += 1
+    rows = list(table.values())
+    for row in rows:
+        row['gd'] = row['gf'] - row['ga']
+    rows.sort(key=lambda x: (-x['points'], -x['gd'], -x['gf'], x['team'].casefold()))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Sitemap assembly
+# ---------------------------------------------------------------------------
+
+def collect_sitemap_groups(conn, store, legacy: dict) -> dict:
+    """Build the five sitemap children from stored data.
+
+    ``legacy`` carries the Iteration-50 shell entries for the main child:
+    {'league_ids': [...], 'team_ids': [...], 'match_rows': [{id, updated_at}]}.
+    Returns {kind: [(path, lastmod, changefreq, priority), ...]} plus a
+    'stats' block with the threshold accounting used by the gate report.
+    """
+    matches = load_matches(conn)
+    teams = build_team_directory(conn, matches)
+    leagues = build_league_directory(conn, matches)
+    matches_by_id = {str(m.get('id')): m for m in matches}
+    players = build_player_index(store, matches_by_id)
+
+    main = [('/', None, 'daily', '1.0')]
+    for anchor, freq, prio in (('#matches', 'hourly', '0.9'), ('#leagues', 'weekly', '0.8'),
+                               ('#news', 'daily', '0.8'), ('#calendar', 'daily', '0.7'),
+                               ('#directory', 'weekly', '0.7'), ('#predictions', 'weekly', '0.6'),
+                               ('#scouting', 'weekly', '0.6'), ('#community', 'daily', '0.6'),
+                               ('#about', 'monthly', '0.4')):
+        main.append(('/' + anchor, None, freq, prio))
+    for lid in legacy.get('league_ids') or []:
+        main.append(('/?league=' + urllib.parse.quote(str(lid), safe=''), None, 'weekly', '0.7'))
+    for tid in legacy.get('team_ids') or []:
+        main.append(('/?team=' + urllib.parse.quote(str(tid), safe=''), None, 'weekly', '0.5'))
+    for row in legacy.get('match_rows') or []:
+        main.append(('/?match=' + urllib.parse.quote(str(row['id']), safe=''),
+                     _updated_date(row.get('updated_at')), 'daily', '0.6'))
+
+    match_entries, demo_matches = [], 0
+    for match in matches:
+        if not is_real_match(match):
+            demo_matches += 1
+            continue
+        status = str(match.get('status') or '')
+        freq, prio = (('monthly', '0.5') if status in FINAL_STATUSES
+                      else ('hourly', '0.7') if status in LIVE_STATUSES
+                      else ('daily', '0.6'))
+        match_entries.append(('/match/' + urllib.parse.quote(str(match['id']), safe=''),
+                              _updated_date(match.get('_updated_at')), freq, prio))
+
+    team_entries, thin_teams = [], 0
+    for slug, slot in sorted(teams.items()):
+        if slot['real_matches'] < 1:
+            thin_teams += 1
+            continue
+        team_entries.append(('/team/' + urllib.parse.quote(slug, safe=''),
+                             slot['lastmod'], 'weekly', '0.6'))
+
+    league_entries, thin_leagues = [], 0
+    for slug, slot in sorted(leagues.items()):
+        if slot['real_matches'] < 1:
+            thin_leagues += 1
+            continue
+        league_entries.append(('/league/' + urllib.parse.quote(slug, safe=''),
+                               slot['lastmod'], 'daily', '0.8'))
+
+    player_entries, thin_players = [], 0
+    for pid, slot in sorted(players.items()):
+        if not player_qualifies(slot):
+            thin_players += 1
+            continue
+        player_entries.append(('/player/' + urllib.parse.quote(pid, safe=''),
+                               slot['lastmod'], 'monthly', '0.4'))
+
+    # Phase 10: published newsroom reports join the main child. Drafts and
+    # archived reports are never indexed. The table exists on every
+    # initialised store; the guard keeps bare test connections safe.
+    report_entries = []
+    try:
+        for row in conn.execute("SELECT id, published_at, updated_at FROM editorial_reports "
+                                "WHERE status='published' ORDER BY published_at DESC"):
+            stamp = row['published_at'] or row['updated_at']
+            report_entries.append(('/report/' + urllib.parse.quote(str(row['id']), safe=''),
+                                   _updated_date(stamp), 'weekly', '0.6'))
+    except Exception:
+        report_entries = []
+    main.extend(report_entries)
+
+    return {
+        'main': main, 'matches': match_entries, 'teams': team_entries,
+        'players': player_entries, 'leagues': league_entries,
+        'stats': {'matches_real': len(match_entries), 'matches_demo_excluded': demo_matches,
+                  'teams': len(team_entries), 'teams_excluded': thin_teams,
+                  'leagues': len(league_entries), 'leagues_excluded': thin_leagues,
+                  'players': len(player_entries), 'players_excluded': thin_players,
+                  'reports': len(report_entries)},
+    }
+
+
+def render_urlset(base: str, entries: list) -> str:
+    from xml.sax.saxutils import escape as xml_escape
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for path, lastmod, freq, prio in entries:
+        loc = xml_escape((base + path) if base else path)
+        parts.append('<url><loc>' + loc + '</loc>' +
+                     (('<lastmod>' + lastmod + '</lastmod>') if lastmod else '') +
+                     '<changefreq>' + freq + '</changefreq><priority>' + prio + '</priority></url>')
+    parts.append('</urlset>')
+    return '\n'.join(parts) + '\n'
+
+
+def render_sitemap_index(base: str, groups: dict) -> str:
+    from xml.sax.saxutils import escape as xml_escape
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for kind in ('main', 'matches', 'teams', 'players', 'leagues'):
+        entries = groups.get(kind) or []
+        lastmods = [e[1] for e in entries if e[1]]
+        loc = xml_escape((base + '/sitemap-' + kind + '.xml') if base else '/sitemap-' + kind + '.xml')
+        parts.append('<sitemap><loc>' + loc + '</loc>' +
+                     (('<lastmod>' + max(lastmods) + '</lastmod>') if lastmods else '') +
+                     '</sitemap>')
+    parts.append('</sitemapindex>')
+    return '\n'.join(parts) + '\n'
+
+
+# ---------------------------------------------------------------------------
+# HTML rendering
+# ---------------------------------------------------------------------------
+
+def _esc(value: Any) -> str:
+    return html.escape(str(value if value is not None else ''), quote=True)
+
+
+def _jsonld_script(data: dict) -> str:
+    raw = json.dumps(data, ensure_ascii=False).replace('</', '<\\/')
+    return '<script type="application/ld+json">' + raw + '</script>'
+
+
+def _document(*, title: str, description: str, canonical: str, body: str,
+              jsonld: list | None = None, image: str | None = None,
+              noindex: bool = False, og_type: str = 'website') -> str:
+    head = ['<!DOCTYPE html>', '<html lang="ar" dir="rtl">', '<head>',
+            '<meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width, initial-scale=1">',
+            '<title>' + _esc(title) + '</title>',
+            '<meta name="description" content="' + _esc(description) + '">']
+    if noindex:
+        head.append('<meta name="robots" content="noindex,follow">')
+    if canonical:
+        head.append('<link rel="canonical" href="' + _esc(canonical) + '">')
+    head.append('<meta property="og:type" content="' + _esc(og_type) + '">')
+    head.append('<meta property="og:site_name" content="KOOORA PRO">')
+    head.append('<meta property="og:title" content="' + _esc(title) + '">')
+    head.append('<meta property="og:description" content="' + _esc(description) + '">')
+    if canonical:
+        head.append('<meta property="og:url" content="' + _esc(canonical) + '">')
+    if image:
+        head.append('<meta property="og:image" content="' + _esc(image) + '">')
+    head.append('<meta name="twitter:card" content="summary">')
+    for node in jsonld or []:
+        head.append(_jsonld_script(node))
+    head.append('<style>'
+                'body{font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#050d18;color:#e8f1f2;margin:0;padding:24px 16px 48px;line-height:1.7}'
+                'main{max-width:860px;margin:0 auto}h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.15rem;margin-top:1.6em;color:#2ee6a8}'
+                'a{color:#2ee6a8}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #1d2f45;padding:6px 8px;text-align:right}'
+                '.meta{color:#9db4c6}.card{background:#0a1626;border:1px solid #1d2f45;border-radius:12px;padding:14px 16px;margin:12px 0}'
+                '.score{font-size:1.5rem;font-weight:700}.logo{height:34px;vertical-align:middle}'
+                '.demo{background:#5a1d1d;border:1px solid #ff5252;color:#ffd7d7;border-radius:8px;padding:8px 12px}'
+                '.app{display:inline-block;background:#2ee6a8;color:#04241a;font-weight:700;border-radius:8px;padding:8px 14px;text-decoration:none}'
+                '.skip-link{position:absolute;right:-9999px;top:0;background:#2ee6a8;color:#04241a;font-weight:700;padding:10px 16px;border-radius:0 0 10px 0;z-index:10}'
+                '.skip-link:focus{right:0}'
+                'footer{margin-top:2.5em;color:#9db4c6;font-size:.85rem}</style>')
+    head.append('</head>')
+    return '\n'.join(head) + '\n<body><a class="skip-link" href="#main">تخطَّ إلى المحتوى الرئيسي</a><main id="main">' + body + \
+        '<footer><a href="/">KOOORA PRO — كووورة برو</a> · صفحات معلومات مولّدة من بيانات المنصة المخزّنة.</footer>' + \
+        '</main></body></html>\n'
+
+
+def _team_ref(base: str, name: str) -> dict:
+    ref = {'@type': 'SportsTeam', 'name': name}
+    url = (base + '/team/' + slugify(name)) if base else '/team/' + slugify(name)
+    ref['url'] = url
+    return ref
+
+
+def match_jsonld(match: dict, base: str) -> dict:
+    home = str(match.get('home') or '')
+    away = str(match.get('away') or '')
+    status = str(match.get('status') or '')
+    event_status = ('https://schema.org/EventCompleted' if status in FINAL_STATUSES
+                    else 'https://schema.org/EventInProgress' if status in LIVE_STATUSES
+                    else 'https://schema.org/EventScheduled')
+    node = {'@context': 'https://schema.org', '@type': 'SportsEvent',
+            'name': home + ' ضد ' + away if home and away else (home or away),
+            'sport': 'Soccer', 'eventStatus': event_status,
+            'homeTeam': _team_ref(base, home), 'awayTeam': _team_ref(base, away),
+            'competitor': [_team_ref(base, home), _team_ref(base, away)]}
+    if match.get('kickoff'):
+        node['startDate'] = str(match['kickoff'])
+    venue = match.get('venue')
+    if isinstance(venue, dict) and venue.get('name'):
+        node['location'] = {'@type': 'Place', 'name': str(venue['name'])}
+    elif isinstance(venue, str) and venue.strip():
+        node['location'] = {'@type': 'Place', 'name': venue.strip()}
+    return node
+
+
+def _match_link(base: str, match: dict) -> str:
+    return (base + '/match/' + urllib.parse.quote(str(match.get('id')), safe=''))
+
+
+def _match_row(base: str, match: dict) -> str:
+    hs, as_ = match.get('home_score'), match.get('away_score')
+    score = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else 'ضد'
+    label = STATUS_AR.get(str(match.get('status') or ''), str(match.get('status') or ''))
+    return ('<div class="card"><a href="' + _esc(_match_link(base, match)) + '"><b>' +
+            _esc(match.get('home')) + '</b> ' + score + ' <b>' + _esc(match.get('away')) +
+            '</b></a><br><span class="meta">' + _esc(match.get('league')) + ' · ' +
+            _esc(_date_of(match.get('kickoff')) or '') + ' · ' + _esc(label) + '</span></div>')
+
+
+def render_match_page(base: str, match: dict, events: list, lineups: list,
+                      statistics: list, ratings: list, player_index: dict) -> tuple[str, bool]:
+    """Returns (html, noindex). Demo fixtures render labelled + noindex."""
+    demo = not is_real_match(match)
+    home, away = str(match.get('home') or ''), str(match.get('away') or '')
+    league = str(match.get('league') or '')
+    league_path = '/league/' + league_slug('league:' + slugify(league))
+    status_label = STATUS_AR.get(str(match.get('status') or ''), str(match.get('status') or ''))
+    hs, as_ = match.get('home_score'), match.get('away_score')
+    score_txt = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else 'لم تُسجَّل نتيجة بعد'
+    title = home + ' ضد ' + away + ' — ' + league + ' | KOOORA PRO'
+    description = (home + ' ضد ' + away + ' في ' + league + ' — ' + status_label +
+                   '، النتيجة: ' + score_txt + '، بتاريخ ' + (_date_of(match.get('kickoff')) or '') +
+                   '. أحداث المباراة والتشكيلات والتقييمات من بيانات KOOORA PRO المخزّنة.')
+    body = []
+    if demo:
+        body.append('<p class="demo">بيانات تجريبية (DEMO) — هذه المباراة جزء من بيانات العرض التوضيحي وليست مباراة حقيقية.</p>')
+    logos = ''
+    if match.get('home_logo'):
+        logos += '<img class="logo" src="' + _esc(match['home_logo']) + '" alt=""> '
+    if match.get('away_logo'):
+        logos += '<img class="logo" src="' + _esc(match['away_logo']) + '" alt=""> '
+    body.append('<h1>' + logos + _esc(home) + ' ضد ' + _esc(away) + '</h1>')
+    body.append('<p class="meta"><a href="' + _esc((base + league_path) if base else league_path) + '">' +
+                _esc(league) + '</a> · ' + _esc(match.get('kickoff') or '') + ' · ' + _esc(status_label) + '</p>')
+    body.append('<p class="score">' + _esc(score_txt) + '</p>')
+    body.append('<p><a class="app" href="/?match=' + _esc(urllib.parse.quote(str(match.get('id')), safe='')) +
+                '">افتح في التطبيق</a> · <a href="/team/' + _esc(slugify(home)) + '">صفحة ' + _esc(home) +
+                '</a> · <a href="/team/' + _esc(slugify(away)) + '">صفحة ' + _esc(away) + '</a></p>')
+    if events:
+        body.append('<h2>أحداث المباراة</h2>')
+        rows = []
+        for event in events:
+            kind = EVENT_AR.get(str(event.get('type') or ''), str(event.get('type') or ''))
+            player = str(event.get('player') or '')
+            team = str(event.get('team') or '')
+            player_html = _esc(player)
+            if player and (player_id_for(player, team) in player_index) and \
+                    player_qualifies(player_index[player_id_for(player, team)]):
+                player_html = ('<a href="/player/' + _esc(player_id_for(player, team)) + '">' +
+                               _esc(player) + '</a>')
+            minute = event.get('minute')
+            rows.append('<tr><td>' + (str(minute) + '′' if minute is not None else '—') +
+                        '</td><td>' + _esc(kind) + '</td><td>' + player_html +
+                        '</td><td>' + _esc(team) + '</td></tr>')
+        body.append('<table>' + ''.join(rows) + '</table>')
+    if lineups:
+        body.append('<h2>التشكيلات</h2>')
+        for lineup in lineups:
+            team = str(lineup.get('team') or '')
+            starters = [p for p in (lineup.get('players') or []) if p.get('starter')]
+            names = []
+            for entry in starters:
+                name = str(entry.get('name') or '')
+                pid = player_id_for(name, team)
+                if pid in player_index and player_qualifies(player_index[pid]):
+                    names.append('<a href="/player/' + _esc(pid) + '">' + _esc(name) + '</a>')
+                else:
+                    names.append(_esc(name))
+            body.append('<div class="card"><b>' + _esc(team) + '</b> · التشكيل: ' +
+                        _esc(lineup.get('formation') or 'غير مُدخَل') + '<br>' +
+                        ' · '.join(names) + '</div>')
+    if statistics:
+        body.append('<h2>إحصائيات الفريقين</h2>')
+        by_team = {str(s.get('team') or ''): {str(x.get('type') or x.get('name')): x.get('value')
+                                              for x in (s.get('statistics') or [])}
+                   for s in statistics}
+        keys = []
+        for stats in by_team.values():
+            for key in stats:
+                if key not in keys:
+                    keys.append(key)
+        rows = ['<tr><th>الإحصائية</th><th>' + _esc(home) + '</th><th>' + _esc(away) + '</th></tr>']
+        for key in keys[:20]:
+            rows.append('<tr><td>' + _esc(key) + '</td><td>' + _esc(by_team.get(home, {}).get(key, '—')) +
+                        '</td><td>' + _esc(by_team.get(away, {}).get(key, '—')) + '</td></tr>')
+        body.append('<table>' + ''.join(rows) + '</table>')
+    if ratings:
+        body.append('<h2>أعلى تقييمات اللاعبين (نموذج KOOORA PRO v1.0)</h2>')
+        rows = []
+        for entry in ratings[:6]:
+            pid = player_id_for(entry.get('player'), entry.get('team'))
+            name_html = ('<a href="/player/' + _esc(pid) + '">' + _esc(entry.get('player')) + '</a>'
+                         if pid in player_index and player_qualifies(player_index[pid])
+                         else _esc(entry.get('player')))
+            rows.append('<tr><td>' + name_html + '</td><td>' + _esc(entry.get('team')) +
+                        '</td><td><b>' + _esc(entry.get('rating')) + '</b></td></tr>')
+        body.append('<table>' + ''.join(rows) + '</table>')
+    canonical = (base + '/match/' + urllib.parse.quote(str(match.get('id')), safe='')) if base else ''
+    return _document(title=title, description=description, canonical=canonical,
+                     image=match.get('home_logo'), jsonld=[match_jsonld(match, base)],
+                     body='\n'.join(body), noindex=demo), demo
+
+
+def render_team_page(base: str, team: dict, player_index: dict) -> tuple[str, bool]:
+    name = team['name']
+    noindex = team['real_matches'] < 1
+    matches = sorted(team['matches'], key=lambda m: str(m.get('kickoff') or ''), reverse=True)
+    upcoming = [m for m in matches if str(m.get('status')) not in FINAL_STATUSES]
+    upcoming.sort(key=lambda m: str(m.get('kickoff') or ''))
+    recent = [m for m in matches if str(m.get('status')) in FINAL_STATUSES]
+    title = name + ' — مباريات ونتائج وتشكيلة | KOOORA PRO'
+    description = ('صفحة فريق ' + name + ': آخر النتائج والمباريات القادمة والتشكيلة من بيانات KOOORA PRO المخزّنة (' +
+                   str(len(matches)) + ' مباراة مخزّنة).')
+    jsonld = {'@context': 'https://schema.org', '@type': 'SportsTeam', 'name': name,
+              'sport': 'Soccer', 'url': (base + '/team/' + team['slug']) if base else '/team/' + team['slug']}
+    if team.get('logo'):
+        jsonld['logo'] = team['logo']
+    league_names = list(team['leagues'].values())
+    if len(league_names) == 1:
+        jsonld['memberOf'] = {'@type': 'SportsLeague', 'name': league_names[0],
+                              'url': (base + '/league/' + league_slug('league:' + slugify(league_names[0]))) if base else '/league/' + league_slug('league:' + slugify(league_names[0]))}
+    body = []
+    if noindex:
+        body.append('<p class="demo">لا توجد مباريات حقيقية مخزّنة لهذا الفريق بعد — الصفحة غير مفهرسة.</p>')
+    body.append('<h1>' + ('<img class="logo" src="' + _esc(team['logo']) + '" alt=""> ' if team.get('logo') else '') + _esc(name) + '</h1>')
+    if team.get('country'):
+        body.append('<p class="meta">' + _esc(team['country']) + '</p>')
+    if league_names:
+        links = ' · '.join('<a href="/league/' + _esc(league_slug('league:' + slugify(n))) + '">' + _esc(n) + '</a>' for n in league_names)
+        body.append('<p>البطولات: ' + links + '</p>')
+    body.append('<p><a class="app" href="/?team=' + _esc(urllib.parse.quote(team['id'], safe='')) + '">افتح في التطبيق</a></p>')
+    if recent:
+        body.append('<h2>آخر النتائج</h2>' + ''.join(_match_row(base, m) for m in recent[:10]))
+    if upcoming:
+        body.append('<h2>المباريات القادمة</h2>' + ''.join(_match_row(base, m) for m in upcoming[:10]))
+    squad = [s for s in player_index.values() if s['team'] == name]
+    squad.sort(key=lambda s: (-s['appearances'], s['name'].casefold()))
+    if squad:
+        body.append('<h2>التشكيلة (من التشكيلات المخزّنة)</h2><table>')
+        for slot in squad[:40]:
+            label = _esc(slot['name']) + (' · ' + _esc(slot['position']) if slot.get('position') else '')
+            cell = ('<a href="/player/' + _esc(slot['id']) + '">' + label + '</a>'
+                    if player_qualifies(slot) else label)
+            body.append('<tr><td>' + cell + '</td><td>' + str(slot['appearances']) + ' مشاركة</td></tr>')
+        body.append('</table>')
+    canonical = (base + '/team/' + team['slug']) if base else ''
+    return _document(title=title, description=description, canonical=canonical,
+                     image=team.get('logo'), jsonld=[jsonld], body='\n'.join(body),
+                     noindex=noindex), noindex
+
+
+def render_league_page(base: str, league: dict, table_rows: list, table_source: str,
+                       scorers: list, player_index: dict) -> tuple[str, bool]:
+    name = league['name']
+    noindex = league['real_matches'] < 1
+    matches = sorted(league['matches'], key=lambda m: str(m.get('kickoff') or ''), reverse=True)
+    title = name + ' — جدول الترتيب والمباريات | KOOORA PRO'
+    description = ('بطولة ' + name + ': جدول الترتيب والمباريات والنتائج والهدّافون من بيانات KOOORA PRO المخزّنة (' +
+                   str(len(matches)) + ' مباراة مخزّنة).')
+    jsonld = {'@context': 'https://schema.org', '@type': 'SportsLeague', 'name': name,
+              'sport': 'Soccer', 'url': (base + '/league/' + league['slug']) if base else '/league/' + league['slug']}
+    body = []
+    if noindex:
+        body.append('<p class="demo">لا توجد مباريات حقيقية مخزّنة لهذه البطولة بعد — الصفحة غير مفهرسة.</p>')
+    body.append('<h1>' + _esc(name) + '</h1>')
+    if league.get('country'):
+        body.append('<p class="meta">' + _esc(league['country']) + '</p>')
+    body.append('<p><a class="app" href="/?league=' + _esc(urllib.parse.quote(league['id'], safe='')) + '">افتح في التطبيق</a></p>')
+    if table_rows:
+        body.append('<h2>جدول الترتيب</h2><p class="meta">' + _esc(table_source) + '</p><table>')
+        body.append('<tr><th>#</th><th>الفريق</th><th>لعب</th><th>فاز</th><th>تعادل</th><th>خسر</th><th>له</th><th>عليه</th><th>الفارق</th><th>نقاط</th></tr>')
+        for i, row in enumerate(table_rows, 1):
+            body.append('<tr><td>' + str(i) + '</td><td><a href="/team/' + _esc(slugify(row['team'])) + '">' +
+                        _esc(row['team']) + '</a></td><td>' + str(row['played']) + '</td><td>' + str(row['won']) +
+                        '</td><td>' + str(row['drawn']) + '</td><td>' + str(row['lost']) + '</td><td>' + str(row['gf']) +
+                        '</td><td>' + str(row['ga']) + '</td><td>' + str(row['gd']) + '</td><td><b>' + str(row['points']) +
+                        '</b></td></tr>')
+        body.append('</table>')
+    if scorers:
+        body.append('<h2>الهدّافون (من الأحداث المخزّنة)</h2><table>')
+        for row in scorers:
+            pid = player_id_for(row['player'], row.get('team'))
+            name_html = ('<a href="/player/' + _esc(pid) + '">' + _esc(row['player']) + '</a>'
+                         if pid in player_index and player_qualifies(player_index[pid])
+                         else _esc(row['player']))
+            body.append('<tr><td>' + name_html + '</td><td>' + _esc(row.get('team')) +
+                        '</td><td><b>' + str(row['goals']) + '</b></td></tr>')
+        body.append('</table>')
+    if matches:
+        body.append('<h2>المباريات</h2>' + ''.join(_match_row(base, m) for m in matches[:30]))
+    canonical = (base + '/league/' + league['slug']) if base else ''
+    return _document(title=title, description=description, canonical=canonical,
+                     jsonld=[jsonld], body='\n'.join(body), noindex=noindex), noindex
+
+
+def render_player_page(base: str, profile: dict, slot: dict) -> tuple[str, bool]:
+    """``profile`` is player_data.build_player_profile output (enriched with
+    per-history ratings by the caller, like /api/players/profile)."""
+    noindex = not player_qualifies(slot)
+    name = str(profile.get('player') or slot['name'])
+    team = str(profile.get('team') or slot['team'])
+    totals = profile.get('totals') or {}
+    title = name + ' — ' + team + ' | إحصائيات وتقييمات KOOORA PRO'
+    description = (name + ' لاعب ' + team + ': ' + str(totals.get('appearances', 0)) +
+                   ' مشاركة، ' + str(totals.get('goals', 0)) + ' أهداف، ' + str(totals.get('assists', 0)) +
+                   ' تمريرات حاسمة' + (('، متوسط التقييم ' + str(totals['average_rating'])) if totals.get('average_rating') else '') +
+                   ' — من بيانات KOOORA PRO المخزّنة.')
+    jsonld = {'@context': 'https://schema.org', '@type': 'Person', 'name': name,
+              'url': (base + '/player/' + slot['id']) if base else '/player/' + slot['id'],
+              'memberOf': {'@type': 'SportsTeam', 'name': team,
+                           'url': (base + '/team/' + slugify(team)) if base else '/team/' + slugify(team)}}
+    body = []
+    if noindex:
+        body.append('<p class="demo">هذا اللاعب ضمن تشكيلات مخزّنة لكنه لم يشارك في أي مباراة بعد — الصفحة غير مفهرسة.</p>')
+    body.append('<h1>' + _esc(name) + ((' #' + _esc(profile.get('number'))) if profile.get('number') else '') + '</h1>')
+    body.append('<p class="meta"><a href="/team/' + _esc(slugify(team)) + '">' + _esc(team) + '</a>' +
+                ((' · المركز: ' + _esc(profile.get('position'))) if profile.get('position') else '') + '</p>')
+    body.append('<p><a class="app" href="/?player=' + _esc(urllib.parse.quote(name, safe='')) + '">افتح في التطبيق</a></p>')
+    body.append('<div class="card"><b>' + str(totals.get('appearances', 0)) + '</b> مشاركة · <b>' +
+                str(totals.get('starts', 0)) + '</b> أساسي · <b>' + str(totals.get('goals', 0)) +
+                '</b> أهداف · <b>' + str(totals.get('assists', 0)) + '</b> تمريرات حاسمة · <b>' +
+                str(totals.get('yellow_cards', 0)) + '</b> بطاقات صفراء · <b>' + str(totals.get('red_cards', 0)) +
+                '</b> بطاقات حمراء' +
+                ((' · متوسط التقييم <b>' + str(totals['average_rating']) + '</b> (نموذج KOOORA PRO v1.0)') if totals.get('average_rating') else '') + '</div>')
+    history = [h for h in (profile.get('history') or []) if h.get('played')]
+    if history:
+        body.append('<h2>المشاركات</h2>')
+        for item in history[:25]:
+            hs, as_ = item.get('home_score'), item.get('away_score')
+            score = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else ''
+            events_txt = ' · '.join(EVENT_AR.get(str(e.get('type') or ''), str(e.get('type') or '')) +
+                                     ((' ' + str(e['minute']) + '′') if e.get('minute') is not None else '')
+                                     for e in (item.get('events') or []))
+            rating_txt = (' · التقييم <b>' + str(item['rating']) + '</b>') if item.get('rating') else ''
+            body.append('<div class="card"><a href="/match/' + _esc(urllib.parse.quote(str(item.get('match_id')), safe='')) +
+                        '"><b>' + _esc(item.get('home')) + '</b> ' + score + ' <b>' + _esc(item.get('away')) +
+                        '</b></a><br><span class="meta">' + _esc(item.get('league')) + ' · ' +
+                        _esc(_date_of(item.get('kickoff')) or '') + ' · ' +
+                        ('أساسي' if item.get('role') == 'starter' else 'بديل') + rating_txt +
+                        ((' · ' + _esc(events_txt)) if events_txt else '') + '</span></div>')
+    if profile.get('unavailable'):
+        body.append('<p class="meta">بيانات غير متاحة من هذا المصدر: ' +
+                    _esc('؛ '.join(str(x) for x in profile['unavailable'])) + '</p>')
+    canonical = (base + '/player/' + slot['id']) if base else ''
+    return _document(title=title, description=description, canonical=canonical,
+                     jsonld=[jsonld], body='\n'.join(body), noindex=noindex), noindex
+
+
+def article_jsonld(report: dict, match: dict | None, base: str) -> dict:
+    """NewsArticle structured data for a published Phase 10 report —
+    real fields only: headline, dates, author/publisher (the platform
+    itself) and the match it reports on as a SportsEvent."""
+    url = (base + '/report/' + urllib.parse.quote(str(report.get('id')), safe='')) if base else ''
+    node = {'@context': 'https://schema.org', '@type': 'NewsArticle',
+            'headline': str(report.get('headline') or ''),
+            'inLanguage': 'ar',
+            'author': {'@type': 'Organization', 'name': 'KOOORA PRO'},
+            'publisher': {'@type': 'Organization', 'name': 'KOOORA PRO'}}
+    if url:
+        node['mainEntityOfPage'] = url
+        node['url'] = url
+    published = report.get('published_at')
+    if published:
+        node['datePublished'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(int(published)))
+    updated = report.get('updated_at')
+    if updated:
+        node['dateModified'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(int(updated)))
+    if match:
+        node['about'] = match_jsonld(match, base)
+    return node
+
+
+def render_report_page(base: str, report: dict, match: dict | None) -> tuple[str, bool]:
+    """A published newsroom report as an indexable article page.
+    Returns (html, noindex) — noindex is always False for published
+    reports; drafts/archived never reach this renderer (the handler
+    404s them like unknown ids)."""
+    headline = str(report.get('headline') or '')
+    body_text = str(report.get('body') or '')
+    league = str(report.get('league') or '')
+    first_para = body_text.split('\n\n')[0] if body_text else ''
+    description = (first_para[:220] + ('…' if len(first_para) > 220 else '')) or headline
+    published = report.get('published_at')
+    published_txt = ''
+    if published:
+        published_txt = time.strftime('%Y-%m-%d', time.gmtime(int(published)))
+    body = ['<p class="meta">تقرير KOOORA PRO' +
+            ((' · ' + _esc(league)) if league else '') +
+            ((' · نُشر ' + _esc(published_txt)) if published_txt else '') + '</p>',
+            '<h1>' + _esc(headline) + '</h1>']
+    for para in body_text.split('\n\n'):
+        lines = [line for line in para.split('\n') if line.strip()]
+        if not lines:
+            continue
+        body.append('<p>' + '<br>'.join(_esc(line) for line in lines) + '</p>')
+    if match:
+        body.append('<p><a class="app" href="/?match=' +
+                    _esc(urllib.parse.quote(str(match.get('id')), safe='')) +
+                    '">افتح المباراة في التطبيق</a> · <a href="/match/' +
+                    _esc(urllib.parse.quote(str(match.get('id')), safe='')) +
+                    '">صفحة المباراة</a></p>')
+    canonical = (base + '/report/' + urllib.parse.quote(str(report.get('id')), safe='')) if base else ''
+    return _document(title=headline + ' | KOOORA PRO', description=description,
+                     canonical=canonical, og_type='article',
+                     jsonld=[article_jsonld(report, match, base)],
+                     body='\n'.join(body), noindex=False), False
+
+
+def render_not_found(base: str, label: str) -> str:
+    return _document(title='غير موجود | KOOORA PRO',
+                     description='الصفحة المطلوبة غير موجودة في بيانات KOOORA PRO المخزّنة.',
+                     canonical='', body='<h1>غير موجود</h1><p>لا توجد صفحة ' + _esc(label) +
+                     ' مطابقة في البيانات المخزّنة. <a href="/">العودة إلى المنصة</a></p>',
+                     noindex=True)

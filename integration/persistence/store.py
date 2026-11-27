@@ -1,0 +1,512 @@
+"""Transactional, idempotent canonical persistence (SQLite reference backend).
+
+PostgreSQL production DDL is maintained in database/migrations. Source payloads
+are retained verbatim; linking records to canonical entities is always explicit.
+"""
+from __future__ import annotations
+import json, os, re, sqlite3, time, uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+SCHEMA = '''
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS canonical_entity (
+ id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK(entity_type IN ('league','team','player','fixture','event','lineup','statistics')),
+ display_name TEXT NOT NULL, attributes_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_canonical_entity_type ON canonical_entity(entity_type);
+CREATE TABLE IF NOT EXISTS source_record (
+ id TEXT PRIMARY KEY, source TEXT NOT NULL, entity_type TEXT NOT NULL, external_id TEXT NOT NULL,
+ canonical_entity_id TEXT, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+ UNIQUE(source, entity_type, external_id),
+ FOREIGN KEY(canonical_entity_id) REFERENCES canonical_entity(id)
+);
+CREATE INDEX IF NOT EXISTS idx_source_record_canonical ON source_record(canonical_entity_id);
+CREATE TABLE IF NOT EXISTS entity_link (
+ id TEXT PRIMARY KEY, canonical_entity_id TEXT NOT NULL, source TEXT NOT NULL, entity_type TEXT NOT NULL,
+ external_id TEXT NOT NULL, link_method TEXT NOT NULL CHECK(link_method IN ('provider_id','reviewed_manual')),
+ confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1), created_at INTEGER NOT NULL,
+ UNIQUE(source, entity_type, external_id),
+ FOREIGN KEY(canonical_entity_id) REFERENCES canonical_entity(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS sync_run (
+ id TEXT PRIMARY KEY, source TEXT NOT NULL, entity_type TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('running','succeeded','partial','failed')),
+ started_at INTEGER NOT NULL, finished_at INTEGER, fetched_count INTEGER NOT NULL DEFAULT 0,
+ inserted_count INTEGER NOT NULL DEFAULT 0, updated_count INTEGER NOT NULL DEFAULT 0, error_count INTEGER NOT NULL DEFAULT 0,
+ cursor TEXT, summary_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_sync_run_source_started ON sync_run(source, started_at DESC);
+CREATE TABLE IF NOT EXISTS sync_error (
+ id TEXT PRIMARY KEY, sync_run_id TEXT NOT NULL, source TEXT NOT NULL, external_id TEXT,
+ error_code TEXT NOT NULL, message TEXT NOT NULL, payload_json TEXT, created_at INTEGER NOT NULL,
+ FOREIGN KEY(sync_run_id) REFERENCES sync_run(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sync_error_run ON sync_error(sync_run_id);
+CREATE TABLE IF NOT EXISTS hub_transfers (
+ id TEXT PRIMARY KEY, player_id TEXT NOT NULL, from_team_id TEXT, to_team_id TEXT,
+ effective_date TEXT NOT NULL, transfer_type TEXT NOT NULL, source TEXT NOT NULL,
+ source_reference TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', league_id TEXT,
+ created_at INTEGER NOT NULL, UNIQUE(source, source_reference),
+ FOREIGN KEY(player_id) REFERENCES canonical_entity(id),
+ FOREIGN KEY(from_team_id) REFERENCES canonical_entity(id),
+ FOREIGN KEY(to_team_id) REFERENCES canonical_entity(id),
+ FOREIGN KEY(league_id) REFERENCES canonical_entity(id)
+);
+CREATE INDEX IF NOT EXISTS idx_hub_transfers_player_date ON hub_transfers(player_id,effective_date);
+CREATE INDEX IF NOT EXISTS idx_hub_transfers_teams ON hub_transfers(from_team_id,to_team_id);
+CREATE INDEX IF NOT EXISTS idx_hub_transfers_league ON hub_transfers(league_id);
+'''
+
+class PersistenceError(RuntimeError): pass
+
+def _qmark_to_format(statement: str) -> str:
+    """Translate DB-API qmark placeholders without touching SQL literals/comments.
+
+    The canonical repository uses positional ``?`` parameters. A plain string
+    replace corrupts valid SQL containing question marks in text, identifiers,
+    comments, or PostgreSQL dollar-quoted bodies.
+    """
+    out = []
+    i = 0
+    state = "normal"
+    block_depth = 0
+    dollar_tag = None
+    while i < len(statement):
+        ch = statement[i]
+        nxt = statement[i + 1] if i + 1 < len(statement) else ""
+        if state == "normal":
+            if ch == "'":
+                state = "single"
+                out.append(ch); i += 1; continue
+            if ch == '"':
+                state = "double"
+                out.append(ch); i += 1; continue
+            if ch == "-" and nxt == "-":
+                state = "line_comment"
+                out.append("--"); i += 2; continue
+            if ch == "/" and nxt == "*":
+                state = "block_comment"; block_depth = 1
+                out.append("/*"); i += 2; continue
+            if ch == "$":
+                match = re.match(r"\$[A-Za-z_][A-Za-z_0-9]*\$|\$\$", statement[i:])
+                if match:
+                    dollar_tag = match.group(0)
+                    state = "dollar"
+                    out.append(dollar_tag); i += len(dollar_tag); continue
+            if ch == "?":
+                out.append("%s")
+            else:
+                out.append(ch)
+            i += 1
+            continue
+        if state == "single":
+            out.append(ch); i += 1
+            if ch == "'":
+                if i < len(statement) and statement[i] == "'":
+                    out.append("'"); i += 1
+                else:
+                    state = "normal"
+            continue
+        if state == "double":
+            out.append(ch); i += 1
+            if ch == '"':
+                if i < len(statement) and statement[i] == '"':
+                    out.append('"'); i += 1
+                else:
+                    state = "normal"
+            continue
+        if state == "line_comment":
+            out.append(ch); i += 1
+            if ch in "\r\n":
+                state = "normal"
+            continue
+        if state == "block_comment":
+            if ch == "/" and nxt == "*":
+                block_depth += 1; out.append("/*"); i += 2; continue
+            if ch == "*" and nxt == "/":
+                block_depth -= 1; out.append("*/"); i += 2
+                if block_depth == 0:
+                    state = "normal"
+                continue
+            out.append(ch); i += 1; continue
+        if state == "dollar":
+            if statement.startswith(dollar_tag, i):
+                out.append(dollar_tag); i += len(dollar_tag); state = "normal"
+            else:
+                out.append(ch); i += 1
+            continue
+    return "".join(out)
+
+
+class _PostgresCompat:
+    """DB-API compatibility shim for the canonical-store SQL subset."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, statement, params=()):
+        return self.connection.execute(_qmark_to_format(statement), params)
+
+class CanonicalStore:
+    _postgres_init_lock = __import__("threading").RLock()
+    _postgres_initialized: set[str] = set()
+
+    def __init__(self, path: str | Path | None = None, *, backend: str | None = None,
+                 dsn: str | None = None):
+        configured = (backend or os.getenv("KOOORA_CANONICAL_BACKEND", "sqlite")).strip().lower()
+        self.backend = "postgres" if configured in {"postgres", "postgresql", "pg"} else configured
+        if self.backend not in {"sqlite", "postgres"}:
+            raise PersistenceError("canonical backend must be sqlite or postgres")
+        self.dsn = dsn or os.getenv("CANONICAL_DATABASE_URL") or os.getenv("POSTGRES_URL", "")
+        if self.backend == "postgres" and not self.dsn:
+            raise PersistenceError("PostgreSQL backend requires CANONICAL_DATABASE_URL or POSTGRES_URL")
+        self.path = Path(path or os.getenv("CANONICAL_DATABASE_PATH", "database/canonical.db")) if self.backend == "sqlite" else None
+        if self.backend == "sqlite":
+            self.path.parent.mkdir(parents=True,exist_ok=True)
+            # Upgrade the previous transfer-table shape before creating its league index.
+            with sqlite3.connect(self.path) as existing:
+                found=existing.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hub_transfers'").fetchone()
+                if found:
+                    columns={row[1] for row in existing.execute('PRAGMA table_info(hub_transfers)')}
+                    if 'league_id' not in columns:
+                        existing.execute('ALTER TABLE hub_transfers ADD COLUMN league_id TEXT')
+            with self._connect() as db: db.executescript(SCHEMA)
+        else:
+            self._initialize_postgres()
+
+    def _initialize_postgres(self):
+        key = self.dsn
+        with self._postgres_init_lock:
+            if key in self._postgres_initialized:
+                return
+            try:
+                import psycopg
+                from psycopg.rows import dict_row
+            except ImportError as exc:
+                raise PersistenceError("PostgreSQL backend requires psycopg; install requirements-postgres.txt") from exc
+            # Serialize concurrent app starts and record the canonical schema version.
+            # psycopg's connection context commits the whole DDL batch atomically.
+            with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+                conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                             ("kooora:canonical-schema",))
+                conn.execute("""CREATE TABLE IF NOT EXISTS kooora_schema_migrations (
+                    component TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    PRIMARY KEY(component, version)
+                )""")
+                for statement in SCHEMA.split(";"):
+                    statement = statement.strip()
+                    if not statement or statement.upper().startswith("PRAGMA"):
+                        continue
+                    if statement.startswith("CREATE INDEX IF NOT EXISTS idx_hub_transfers_league"):
+                        conn.execute("ALTER TABLE hub_transfers ADD COLUMN IF NOT EXISTS league_id TEXT")
+                    conn.execute(statement)
+                conn.execute("""INSERT INTO kooora_schema_migrations(component, version)
+                    VALUES (%s, %s) ON CONFLICT(component, version) DO NOTHING""",
+                    ("canonical_store", 1))
+            self._postgres_initialized.add(key)
+
+    @contextmanager
+    def _connect(self):
+        """Yield a connection and always commit/rollback and close it."""
+        if self.backend == "postgres":
+            try:
+                import psycopg
+                from psycopg.rows import dict_row
+            except ImportError as exc:
+                raise PersistenceError("PostgreSQL backend requires psycopg; install requirements-postgres.txt") from exc
+            conn = psycopg.connect(self.dsn, row_factory=dict_row)
+            db = _PostgresCompat(conn)
+            try:
+                yield db
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+            return
+        db=sqlite3.connect(self.path, timeout=15)
+        db.row_factory=sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('PRAGMA journal_mode=WAL')
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _json(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',',':'))
+
+    def create_entity(self, entity_type: str, display_name: str, attributes: dict | None=None, entity_id: str | None=None) -> str:
+        if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}: raise PersistenceError('unsupported entity type')
+        if not display_name or not display_name.strip(): raise PersistenceError('display_name is required')
+        now=int(time.time()); entity_id=entity_id or str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute('INSERT INTO canonical_entity VALUES(?,?,?,?,?,?)',(entity_id,entity_type,display_name.strip(),self._json(attributes or {}),now,now))
+        return entity_id
+
+    def ensure_entity(self, entity_type: str, display_name: str, attributes: dict | None=None, entity_id: str | None=None) -> str:
+        """Create a stable source-scoped entity if absent; never cross-link sources."""
+        if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
+            raise PersistenceError('unsupported entity type')
+        if not entity_id or not display_name or not display_name.strip():
+            raise PersistenceError('entity_id and display_name are required')
+        now=int(time.time())
+        with self._connect() as db:
+            row=db.execute('SELECT entity_type FROM canonical_entity WHERE id=?',(entity_id,)).fetchone()
+            if row and row['entity_type'] != entity_type:
+                raise PersistenceError('stable entity id already exists with another type')
+            db.execute("""INSERT INTO canonical_entity VALUES(?,?,?,?,?,?)
+              ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,
+              attributes_json=excluded.attributes_json,updated_at=excluded.updated_at""",
+              (entity_id,entity_type,display_name.strip(),self._json(attributes or {}),now,now))
+        return entity_id
+
+    @staticmethod
+    def payload_hash(payload: dict) -> str:
+        import hashlib
+        return hashlib.sha256(CanonicalStore._json(payload).encode()).hexdigest()
+
+    def get_source_record(self, source: str, entity_type: str, external_id: str) -> dict | None:
+        with self._connect() as db:
+            row=db.execute('SELECT * FROM source_record WHERE source=? AND entity_type=? AND external_id=?',
+                           (source,entity_type,str(external_id))).fetchone()
+            return dict(row) if row else None
+
+    def record_source(self, source: str, entity_type: str, external_id: str, payload: dict, canonical_entity_id: str | None=None) -> str:
+        if not all((source,entity_type,external_id)): raise PersistenceError('source, entity_type and external_id are required')
+        if not isinstance(payload,dict): raise PersistenceError('payload must be an object')
+        raw=self._json(payload); import hashlib
+        digest=hashlib.sha256(raw.encode()).hexdigest(); now=int(time.time())
+        rid=f'{source}:{entity_type}:{external_id}'
+        with self._connect() as db:
+            if canonical_entity_id and not db.execute('SELECT 1 FROM canonical_entity WHERE id=? AND entity_type=?',(canonical_entity_id,entity_type)).fetchone():
+                raise PersistenceError('canonical entity does not exist or has a different type')
+            db.execute('''INSERT INTO source_record(id,source,entity_type,external_id,canonical_entity_id,payload_json,payload_hash,first_seen_at,last_seen_at)
+              VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,entity_type,external_id) DO UPDATE SET
+              canonical_entity_id=COALESCE(source_record.canonical_entity_id,excluded.canonical_entity_id),
+              payload_json=excluded.payload_json,payload_hash=excluded.payload_hash,last_seen_at=excluded.last_seen_at''',
+              (rid,source,entity_type,external_id,canonical_entity_id,raw,digest,now,now))
+        return rid
+
+    def link_source(self, canonical_entity_id: str, source: str, entity_type: str, external_id: str,
+                    method: str='reviewed_manual', confidence: float=1.0) -> str:
+        if method not in {'provider_id','reviewed_manual'}: raise PersistenceError('link method must be provider_id or reviewed_manual')
+        if not 0 <= confidence <= 1: raise PersistenceError('confidence must be between 0 and 1')
+        now=int(time.time()); link_id=str(uuid.uuid4())
+        with self._connect() as db:
+            entity=db.execute('SELECT entity_type FROM canonical_entity WHERE id=?',(canonical_entity_id,)).fetchone()
+            if not entity or entity['entity_type'] != entity_type: raise PersistenceError('canonical entity missing or type mismatch')
+            existing=db.execute('SELECT canonical_entity_id FROM entity_link WHERE source=? AND entity_type=? AND external_id=?',(source,entity_type,external_id)).fetchone()
+            if existing and existing['canonical_entity_id'] != canonical_entity_id:
+                raise PersistenceError('source identity is already linked to another canonical entity')
+            db.execute('''INSERT INTO entity_link VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,entity_type,external_id) DO UPDATE SET
+              link_method=excluded.link_method,confidence=excluded.confidence''',
+              (link_id,canonical_entity_id,source,entity_type,external_id,method,confidence,now))
+            db.execute('UPDATE source_record SET canonical_entity_id=? WHERE source=? AND entity_type=? AND external_id=?',(canonical_entity_id,source,entity_type,external_id))
+        return link_id
+
+    def start_sync(self, source: str, entity_type: str, cursor: str | None=None) -> str:
+        run_id=str(uuid.uuid4())
+        with self._connect() as db: db.execute('INSERT INTO sync_run(id,source,entity_type,status,started_at,cursor) VALUES(?,?,? ,\'running\',?,?)',(run_id,source,entity_type,int(time.time()),cursor))
+        return run_id
+
+    def add_sync_error(self, run_id: str, source: str, message: str, external_id: str | None=None,
+                       error_code: str='record_error', payload: dict | None=None) -> str:
+        error_id=str(uuid.uuid4())
+        with self._connect() as db:
+            if not db.execute('SELECT 1 FROM sync_run WHERE id=? AND status=\'running\'',(run_id,)).fetchone(): raise PersistenceError('sync run is not active')
+            db.execute('INSERT INTO sync_error VALUES(?,?,?,?,?,?,?,?)',(error_id,run_id,source,external_id,error_code,message,self._json(payload) if payload is not None else None,int(time.time())))
+            db.execute('UPDATE sync_run SET error_count=error_count+1 WHERE id=?',(run_id,))
+        return error_id
+
+    def finish_sync(self, run_id: str, status: str, fetched: int=0, inserted: int=0, updated: int=0,
+                    cursor: str | None=None, summary: dict | None=None) -> None:
+        if status not in {'succeeded','partial','failed'}: raise PersistenceError('invalid terminal sync status')
+        with self._connect() as db:
+            cur=db.execute('''UPDATE sync_run SET status=?,finished_at=?,fetched_count=?,inserted_count=?,updated_count=?,cursor=?,summary_json=?
+              WHERE id=? AND status='running' ''',(status,int(time.time()),fetched,inserted,updated,cursor,self._json(summary or {}),run_id))
+            if cur.rowcount != 1: raise PersistenceError('sync run not found or already finished')
+
+    def get_sync_run(self, run_id: str) -> dict | None:
+        with self._connect() as db:
+            row=db.execute('SELECT * FROM sync_run WHERE id=?',(run_id,)).fetchone()
+            if not row:return None
+            result=dict(row); result['summary']=json.loads(result.pop('summary_json')); return result
+
+    def recent_sync_runs(self, limit: int=20) -> list[dict]:
+        limit=max(1,min(int(limit),100))
+        with self._connect() as db:
+            rows=db.execute('SELECT * FROM sync_run ORDER BY started_at DESC LIMIT ?',(limit,)).fetchall()
+            out=[]
+            for row in rows:
+                item=dict(row); item['summary']=json.loads(item.pop('summary_json')); out.append(item)
+            return out
+
+
+    def pending_source_records(self, source: str | None=None, entity_type: str | None=None, limit: int=100) -> list[dict]:
+        """List source records that have not received an explicit identity review link."""
+        limit=max(1,min(int(limit),200))
+        clauses=[]; params=[]
+        if source:
+            clauses.append('sr.source=?'); params.append(source)
+        if entity_type:
+            clauses.append('sr.entity_type=?'); params.append(entity_type)
+        where=('WHERE '+' AND '.join(clauses)+' AND el.id IS NULL') if clauses else 'WHERE el.id IS NULL'
+        sql=("SELECT sr.source,sr.entity_type,sr.external_id,sr.canonical_entity_id,"
+             "sr.payload_json,sr.last_seen_at,e.display_name AS source_entity_name "
+             "FROM source_record sr LEFT JOIN entity_link el ON el.source=sr.source "
+             "AND el.entity_type=sr.entity_type AND el.external_id=sr.external_id "
+             "LEFT JOIN canonical_entity e ON e.id=sr.canonical_entity_id "+where+
+             " ORDER BY sr.last_seen_at DESC LIMIT ?")
+        params.append(limit)
+        with self._connect() as db:
+            rows=db.execute(sql,params).fetchall()
+            return [{**dict(row), 'payload':json.loads(row['payload_json'])} for row in rows]
+
+    def list_entities(self, entity_type: str, limit: int=200) -> list[dict]:
+        if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
+            raise PersistenceError('unsupported entity type')
+        limit=max(1,min(int(limit),500))
+        with self._connect() as db:
+            rows=db.execute('SELECT id,entity_type,display_name,attributes_json,updated_at FROM canonical_entity WHERE entity_type=? ORDER BY display_name LIMIT ?', (entity_type,limit)).fetchall()
+            return [{**dict(row),'attributes':json.loads(row['attributes_json'])} for row in rows]
+
+    def get_entity(self, entity_type: str, entity_id: str) -> dict | None:
+        """Return a canonical entity and non-sensitive source provenance."""
+        if entity_type not in {'league','team','player'}:
+            raise PersistenceError('unsupported public entity type')
+        with self._connect() as db:
+            row=db.execute("""SELECT id,entity_type,display_name,attributes_json,updated_at
+                FROM canonical_entity WHERE entity_type=? AND id=?""",(entity_type,entity_id)).fetchone()
+            if not row:
+                return None
+            sources=db.execute("""SELECT source,external_id,last_seen_at
+                FROM source_record WHERE canonical_entity_id=? AND entity_type=?
+                ORDER BY source,external_id""",(entity_id,entity_type)).fetchall()
+            result=dict(row)
+            result['attributes']=json.loads(result.pop('attributes_json'))
+            result['sources']=[dict(item) for item in sources]
+            return result
+
+    def search_entities(self, entity_type: str, query: str='', limit: int=50, offset: int=0) -> tuple[list[dict],int]:
+        """Search canonical public catalogue without exposing raw provider payloads."""
+        if entity_type not in {'league','team','player'}:
+            raise PersistenceError('unsupported public entity type')
+        limit=max(1,min(int(limit),100)); offset=max(0,int(offset))
+        needle=f'%{query.strip()}%'
+        with self._connect() as db:
+            operator = "ILIKE" if self.backend == "postgres" else "LIKE"
+            total=db.execute(f'SELECT COUNT(*) AS count FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?',(entity_type,needle)).fetchone()['count']
+            rows=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
+                FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?
+                ORDER BY display_name LIMIT ? OFFSET ?""",(entity_type,needle,limit,offset)).fetchall()
+            return ([{**dict(row),'attributes':json.loads(row['attributes_json'])} for row in rows],total)
+
+    def list_match_details(self, fixture_id: str, limit: int=300) -> list[dict]:
+        """Return stored event/lineup/statistics payloads for one source fixture ID."""
+        limit=max(1,min(int(limit),1000))
+        with self._connect() as db:
+            rows=db.execute("SELECT source,entity_type,external_id,payload_json,last_seen_at "
+                "FROM source_record WHERE entity_type IN ('event','lineup','statistics') "
+                "ORDER BY last_seen_at DESC LIMIT ?",(limit*5,)).fetchall()
+        items=[]
+        for row in rows:
+            payload=json.loads(row['payload_json'])
+            if str(payload.get('fixture_id','')) == str(fixture_id):
+                items.append({'source':row['source'],'entity_type':row['entity_type'],
+                    'external_id':row['external_id'],'last_seen_at':row['last_seen_at'],'payload':payload})
+                if len(items)>=limit: break
+        return items
+
+    def counts(self) -> dict[str,int]:
+        with self._connect() as db:
+            return {table:db.execute(f'SELECT COUNT(*) AS count FROM {table}').fetchone()['count'] for table in ('canonical_entity','source_record','entity_link','sync_run','sync_error')}
+    def statistics_source_records(self) -> list[dict]:
+        """Return statistics source records in stable order for player analytics."""
+        with self._connect() as db:
+            rows=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics' ORDER BY last_seen_at").fetchall()
+            return [dict(row) for row in rows]
+
+    def source_records(self, source: str, entity_type: str, limit: int = 20000) -> list[dict]:
+        """Return parsed payloads of one source + entity type (Phase 2:
+        player-data aggregation reads espn event/lineup records)."""
+        limit=max(1,min(int(limit),50000))
+        with self._connect() as db:
+            rows=db.execute("SELECT external_id,payload_json,last_seen_at FROM source_record "
+                "WHERE source=? AND entity_type=? ORDER BY last_seen_at LIMIT ?",
+                (source,entity_type,limit)).fetchall()
+            return [{**dict(row), 'payload': json.loads(row['payload_json'])} for row in rows]
+
+    def search_transfer_player_ids(self, team_id=None, league_id=None) -> set[str]:
+        clauses=[]; params=[]
+        if team_id:
+            clauses.append("(from_team_id=? OR to_team_id=?)"); params.extend([str(team_id),str(team_id)])
+        if league_id:
+            clauses.append("league_id=?"); params.append(str(league_id))
+        if not clauses: return set()
+        with self._connect() as db:
+            rows=db.execute("SELECT DISTINCT player_id FROM hub_transfers WHERE "+" AND ".join(clauses),params).fetchall()
+            return {row['player_id'] for row in rows}
+
+    def upsert_transfer(self, record: dict) -> str:
+        import uuid
+        source=str(record['source']); reference=str(record['source_reference'])
+        transfer_id='transfer:'+str(uuid.uuid5(uuid.NAMESPACE_URL,source+':'+reference))
+        values=(transfer_id,str(record['player_id']),record.get('from_team_id'),record.get('to_team_id'),
+            record['effective_date'],record['transfer_type'],source,reference,
+            str(record.get('notes') or '')[:1000],record.get('league_id'),int(record['created_at']))
+        with self._connect() as db:
+            db.execute("""INSERT INTO hub_transfers
+              (id,player_id,from_team_id,to_team_id,effective_date,transfer_type,source,source_reference,notes,league_id,created_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)
+              ON CONFLICT(source,source_reference) DO UPDATE SET player_id=excluded.player_id,
+              from_team_id=excluded.from_team_id,to_team_id=excluded.to_team_id,
+              effective_date=excluded.effective_date,transfer_type=excluded.transfer_type,
+              notes=excluded.notes,league_id=excluded.league_id""",values)
+        return transfer_id
+
+    def list_transfers(self, player_id=None, limit=50, team_id=None, league_id=None, transfer_type=None) -> list[dict]:
+        clauses=[]; params=[]
+        if player_id: clauses.append('t.player_id=?'); params.append(str(player_id))
+        if team_id:
+            clauses.append('(t.from_team_id=? OR t.to_team_id=?)'); params.extend([str(team_id),str(team_id)])
+        if league_id: clauses.append('t.league_id=?'); params.append(str(league_id))
+        if transfer_type: clauses.append('t.transfer_type=?'); params.append(transfer_type)
+        where=(' WHERE '+' AND '.join(clauses)) if clauses else ''
+        params.append(max(1,min(int(limit),100)))
+        query="""SELECT t.*,p.display_name AS player_name,ft.display_name AS from_team,
+          tt.display_name AS to_team,lg.display_name AS league_name FROM hub_transfers t
+          JOIN canonical_entity p ON p.id=t.player_id
+          LEFT JOIN canonical_entity ft ON ft.id=t.from_team_id
+          LEFT JOIN canonical_entity tt ON tt.id=t.to_team_id
+          LEFT JOIN canonical_entity lg ON lg.id=t.league_id"""+where+" ORDER BY t.effective_date DESC,t.created_at DESC LIMIT ?"
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(query,params).fetchall()]
+
+    def transfer_stats(self, team_id: str) -> dict:
+        with self._connect() as db:
+            row=db.execute("""SELECT
+              SUM(CASE WHEN to_team_id=? THEN 1 ELSE 0 END) AS incoming,
+              SUM(CASE WHEN from_team_id=? THEN 1 ELSE 0 END) AS outgoing,
+              SUM(CASE WHEN to_team_id=? AND transfer_type='loan' THEN 1 ELSE 0 END) AS loans_in,
+              SUM(CASE WHEN from_team_id=? AND transfer_type='loan' THEN 1 ELSE 0 END) AS loans_out,
+              SUM(CASE WHEN to_team_id=? AND transfer_type='permanent' THEN 1 ELSE 0 END) AS permanent_in,
+              SUM(CASE WHEN from_team_id=? AND transfer_type='permanent' THEN 1 ELSE 0 END) AS permanent_out
+              FROM hub_transfers WHERE from_team_id=? OR to_team_id=?""",
+              (team_id,team_id,team_id,team_id,team_id,team_id,team_id,team_id)).fetchone()
+            return {key:int(row[key] or 0) for key in ('incoming','outgoing','loans_in','loans_out','permanent_in','permanent_out')}
+
+    def scouting_catalogue(self) -> tuple[list[dict], list[dict]]:
+        """Return player catalogue and statistics payloads for scouting reports."""
+        with self._connect() as db:
+            players=db.execute("SELECT id,display_name,attributes_json FROM canonical_entity WHERE entity_type='player' ORDER BY display_name LIMIT 10000").fetchall()
+            records=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics'").fetchall()
+        return ([dict(row) for row in players], [dict(row) for row in records])

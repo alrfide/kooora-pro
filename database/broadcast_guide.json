@@ -1,0 +1,82 @@
+{
+ "entries": [
+  {
+   "league": "Premier League",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "Exclusive MENA rights 2025-26 to 2027-28. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "La Liga",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "Exclusive MENA rights 2024 to 2028. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "Ligue 1",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "Exclusive MENA rights 2024-25 to 2028-29. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "UEFA Champions League",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "MENA rights extended through 2026-27. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "UEFA Europa League",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "MENA rights 2024 to 2027. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "UEFA Conference League",
+   "region": "MENA",
+   "channels": [
+    "beIN Sports"
+   ],
+   "streaming": [],
+   "note": "Official MENA broadcaster. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  },
+  {
+   "league": "Saudi Pro League",
+   "region": "MENA",
+   "channels": [
+    "Thmanyah"
+   ],
+   "streaming": [],
+   "note": "Exclusive MENA rights 2025-26 to 2030-31 (Thmanyah / SRMG). SSC lost these rights in June 2025 and closed in October 2025; guides naming SSC are outdated. Editorial seed from public rights listings checked 2026-11-27; channel numbers vary per match.",
+   "origin": "editorial-seed",
+   "updated_at": 1795798805
+  }
+ ],
+ "match_overrides": []
+}

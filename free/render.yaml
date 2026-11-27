@@ -1,0 +1,41 @@
+# KOOORA PRO — Render Blueprint (المسار الاحتياطي المجاني)
+# الاستخدام: في Render اختر New ← Blueprint واربط مستودع GitHub؛ سيقرأ
+# هذا الملف وينشئ خدمة ويب مجانية واحدة من free/Dockerfile.free.
+# ملاحظات صادقة عن المستوى المجاني في Render:
+#  - الخدمة تنام بعد 15 دقيقة خمول وتستيقظ خلال ~دقيقة عند أول طلب.
+#  - نظام الملفات مؤقت: لا تستخدم Render Postgres هنا إطلاقاً (ينتهي بعد
+#    30 يوماً) — المنصة تعمل بـSQLite الداخلي وتعيد بناء بيانات المباريات
+#    تلقائياً بالمزامنة عند كل إقلاع فارغ.
+# القيم ذات sync: false لا تُقرأ من المستودع — تُملأ يدوياً في لوحة
+# Render (Environment) قبل/بعد أول نشر. انظر free/render.md خطوة بخطوة.
+services:
+  - type: web
+    name: kooora-pro
+    runtime: docker
+    plan: free
+    dockerfilePath: free/Dockerfile.free
+    dockerContext: .
+    envVars:
+      - key: DATA_PROVIDER
+        value: espn
+      - key: APP_TOPOLOGY
+        value: single
+      - key: KOOORA_PRIMARY_BACKEND
+        value: sqlite
+      - key: MONETIZATION_MODE
+        value: "off"
+      - key: ADMIN_USERNAME
+        value: admin
+      # --- أسرار: ولّدها كما في free/render.md والصقها في اللوحة حرفياً ---
+      - key: ADMIN_PASSWORD_PBKDF2
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      # --- يُضبط بعد أول نشر: النطاق الفرعي المخصص لك (بدون https://) ---
+      # مثال: kooora-pro.onrender.com — ثم أعد النشر لتلتقطه روابط SEO.
+      - key: PUBLIC_DOMAIN
+        sync: false
