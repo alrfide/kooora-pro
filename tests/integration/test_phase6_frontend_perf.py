@@ -167,7 +167,11 @@ class FrontendPhase6Tests(unittest.TestCase):
                          'home order must be matches -> leagues -> news -> calendar -> directory')
 
     def test_club_hub_shows_generation_time(self):
-        self.assertIn('hub.generated_at', self.app)
+        # Redesign Stage 5: the club-hub renderer moved from app.js into the
+        # lazy module apps/web/views/team.js (same behaviour, same payload
+        # field); the needle follows the renderer.
+        team_module = (ROOT / 'apps' / 'web' / 'views' / 'team.js').read_text(encoding='utf-8')
+        self.assertIn('hub.generated_at', team_module)
         self.assertIn("generatedWord:'Generated'", self.app)
 
     def test_news_and_standings_surface_freshness(self):

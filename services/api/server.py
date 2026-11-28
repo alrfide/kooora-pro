@@ -1081,19 +1081,20 @@ class Handler(SimpleHTTPRequestHandler):
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
    return self.send_json({'error':'unknown scouting route'},404)
   if p.path.startswith('/api/hub/'):
+   # parts includes the 'api' segment: ['api','hub',<type>,<id>(,<extra>)]
    parts=[urllib.parse.unquote(x) for x in p.path.split('/') if x]
-   if len(parts)==4 and parts[1]=='players' and parts[3]=='career':
+   if len(parts)==5 and parts[2]=='players' and parts[4]=='career':
     from services.api.global_hub import GlobalDataHub
-    item=GlobalDataHub(CANONICAL_DB).career(parts[2])
+    item=GlobalDataHub(CANONICAL_DB).career(parts[3])
     return self.send_json({'item':item} if item else {'error':'player not found'},200 if item else 404)
-   if len(parts)==4 and parts[1]=='teams' and parts[3]=='transfer-stats':
+   if len(parts)==5 and parts[2]=='teams' and parts[4]=='transfer-stats':
     from services.api.global_hub import GlobalDataHub
-    item=GlobalDataHub(CANONICAL_DB).team_transfer_stats(parts[2])
+    item=GlobalDataHub(CANONICAL_DB).team_transfer_stats(parts[3])
     return self.send_json({'item':item} if item else {'error':'team not found'},200 if item else 404)
-   if len(parts)==3 and parts[1] in {'leagues','teams','players'}:
+   if len(parts)==4 and parts[2] in {'leagues','teams','players'}:
     from services.api.global_hub import GlobalDataHub
-    entity_type=parts[1][:-1]
-    item=GlobalDataHub(CANONICAL_DB).profile(entity_type,parts[2])
+    entity_type=parts[2][:-1]
+    item=GlobalDataHub(CANONICAL_DB).profile(entity_type,parts[3])
     return self.send_json({'item':item} if item else {'error':'entity not found'},200 if item else 404)
   if p.path=='/api/reports':
    try:limit=min(50,max(1,int(q.get('limit',['20'])[0])))
