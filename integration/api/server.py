@@ -21,6 +21,7 @@ from integration.persistence.postgres_probe import probe as postgres_probe
 from integration.api.db import PrimaryStore
 from integration.stream.event_bus import EventBus
 from integration.providers import espn as espn_provider
+from integration.engine import FreeSportsDataEngine, DomainCache, ProviderHealth
 from integration.broadcast_guide import BroadcastGuide
 from integration import push_delivery
 from integration import monetization
@@ -94,6 +95,9 @@ def _refresh_espn_cache():
  APP_CACHE.set('provider:espn_matches',{'items':out},CACHE_TTL)
  with connect() as c:
   for m in out:save_match(c,m,'espn')
+ # Phase 2 cache policy: standings are invalidated when a refresh
+ # stores new results, on top of their 15-minute freshness window.
+ ENGINE.note_results_changed()
  publish_stream_change('provider_refresh')
 def _refresh_api_football_cache():
  req=urllib.request.Request('https://v3.football.api-sports.io/fixtures?live=all',headers={'x-apisports-key':API_KEY,'User-Agent':'KOOORA-PRO/1.0'})
@@ -107,6 +111,40 @@ def _refresh_api_football_cache():
  with connect() as c:
   for m in out:save_match(c,m,'api-football')
  publish_stream_change('provider_refresh')
+# --- Phase 2: FreeSportsDataEngine facade -------------------------------
+# Handlers reach provider data through the engine (per-domain cache
+# policy, retry with backoff, provider health) instead of calling
+# provider modules directly. Fetchers resolve espn_provider attributes
+# at call time so tests stub them exactly as before. Cache keys keep
+# the historical APP_CACHE names for standings/news/summary so existing
+# invalidation keeps working; freshness is governed by the engine's
+# per-domain policy (standings 15 min, news 30 min, finished-match
+# summaries 24 h), not the old flat 30 s TTL.
+def _engine_cache_key(domain,key):
+ if domain=='standings':return 'provider:espn_standings:'+key
+ if domain=='news':return 'provider:espn_news:'+key
+ if domain in ('match_summary','match_summary_final'):return 'provider:espn_summary:'+key
+ return 'engine:'+domain+':'+key
+def _stored_match_payloads():
+ with connect() as c:return [json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff')]
+def _health_sink(event):
+ # Provider failures are persisted into the canonical store's
+ # sync_run/sync_error tables (audit §D.1); successes stay in the
+ # in-process health snapshot on /api/health. Best-effort by design.
+ if event.get('ok'):return
+ try:
+  store=CanonicalStore(CANONICAL_DB)
+  run_id=store.start_sync(str(event.get('provider')),'provider-health')
+  store.add_sync_error(run_id,str(event.get('provider')),str(event.get('error') or 'provider fetch failed'))
+  store.finish_sync(run_id,'failed')
+ except Exception:pass
+ENGINE=FreeSportsDataEngine(
+ cache=DomainCache(APP_CACHE,key_for=_engine_cache_key),
+ health=ProviderHealth(sink=_health_sink),
+ standings_fetcher=lambda slug: espn_provider.parse_standings(espn_provider.fetch_standings(slug),slug),
+ news_fetcher=lambda slug,limit: espn_provider.parse_news(espn_provider.fetch_news(slug,limit),slug,limit),
+ summary_fetcher=lambda slug,event_id: espn_provider.parse_summary(espn_provider.fetch_summary(slug,event_id),slug,event_id),
+ store_matches=_stored_match_payloads)
 # --- Iteration 50: SEO, sharing and analytics readiness -------------------
 # PUBLIC_DOMAIN is the canonical public host (scheme optional). The literal
 # placeholder shipped in .env.example is treated as "not configured".
@@ -339,16 +377,16 @@ def espn_centre(fixture: dict, centre: dict, local_events: list[dict], details: 
  slug=fixture.get('espn_slug') or espn_provider.resolve_league(fixture.get('league'))
  if not slug:return centre
  event_id=match_id[len('espn-'):]
- cache_key='provider:espn_summary:'+slug+':'+event_id
- parsed=APP_CACHE.get(cache_key)
- if not isinstance(parsed,dict):
-  try:
-   parsed=espn_provider.parse_summary(espn_provider.fetch_summary(slug,event_id),slug,event_id)
-   APP_CACHE.set(cache_key,parsed,CACHE_TTL)
-  except Exception as e:
-   print('ESPN summary error:',e)
-   centre['enrichment']={'source':'espn','available':False,'error':type(e).__name__}
-   return centre
+ # Phase 2: the summary fetch goes through the engine — retry with
+ # backoff, provider health, and policy TTLs (120 s live, 24 h for
+ # finished matches whose summaries never change) instead of a live
+ # fetch on the old flat 30 s cache.
+ try:
+  parsed=ENGINE.summary(slug,event_id,finished=str(fixture.get('status') or '') in ('FT','AET','PEN'))
+ except Exception as e:
+  print('ESPN summary error:',e)
+  centre['enrichment']={'source':'espn','available':False,'error':type(e).__name__}
+  return centre
  overlay=[]
  for event in parsed.get('events') or []:overlay.append({'entity_type':'event','source':'espn','payload':event})
  for lineup in parsed.get('lineups') or []:overlay.append({'entity_type':'lineup','source':'espn','payload':lineup,'last_seen_at':int(time.time())})
@@ -573,11 +611,7 @@ class Handler(SimpleHTTPRequestHandler):
   slug_espn=league.get('espn_slug')
   if espn_enabled() and slug_espn:
    try:
-    cached=APP_CACHE.get('provider:espn_standings:'+slug_espn)
-    if isinstance(cached,dict) and isinstance(cached.get('items'),list): rows=cached['items']
-    else:
-     rows=espn_provider.parse_standings(espn_provider.fetch_standings(slug_espn),slug_espn)
-     APP_CACHE.set('provider:espn_standings:'+slug_espn,{'items':rows},CACHE_TTL)
+    rows=ENGINE.standings(slug_espn)['items']
     if rows: table=rows; table_source='جدول الترتيب من ESPN (نفس مصدر بيانات المنصة).'
    except Exception as e:
     print('ESPN standings error:',e)
@@ -712,7 +746,7 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json({'error':'monitoring snapshot unavailable','detail':type(exc).__name__},503)
   if p.path=='/api/health':
    canonical_status=canonical_store_status()
-   return self.send_json({'ok':canonical_status['ready'],'service':'kooora-pro','mode':provider_mode(),'provider':'espn' if espn_enabled() else ('api-football' if API_KEY else None),'database':PRIMARY_STORE.backend,'canonical_store':canonical_status,'provider_configured':bool(API_KEY) or espn_enabled(),'cache_backend':APP_CACHE.backend,'session_backend':USER_TOKENS.backend,'postgres':postgres_probe()},200 if canonical_status['ready'] else 503)
+   return self.send_json({'ok':canonical_status['ready'],'service':'kooora-pro','mode':provider_mode(),'provider':'espn' if espn_enabled() else ('api-football' if API_KEY else None),'database':PRIMARY_STORE.backend,'canonical_store':canonical_status,'provider_configured':bool(API_KEY) or espn_enabled(),'cache_backend':APP_CACHE.backend,'session_backend':USER_TOKENS.backend,'postgres':postgres_probe(),'engine':ENGINE.health_snapshot()},200 if canonical_status['ready'] else 503)
   if p.path=='/api/health/ready':
    try:
     with connect() as c:
@@ -973,18 +1007,16 @@ class Handler(SimpleHTTPRequestHandler):
     if not slug:return self.send_json({'error':'unknown league'},400)
     slugs=[slug]
    else:slugs=espn_provider.configured_leagues()
-   items=[];failures=0
+   # Phase 2: headlines come through the FreeSportsDataEngine —
+   # per-league 30-minute freshness, concurrent cold fetches,
+   # stale-while-revalidate background refresh and per-league failure
+   # isolation replace the old serial 22-league fan-out on a 30 s
+   # cache (9.57 s measured in the Phase 1 audit).
+   news=ENGINE.news_for_leagues(slugs,50)
+   items=[];failures=news['failures']
    for slug in slugs:
-    cache_key='provider:espn_news:'+slug
-    cached=APP_CACHE.get(cache_key)
-    if isinstance(cached,dict) and isinstance(cached.get('items'),list):rows=cached['items']
-    else:
-     try:
-      rows=espn_provider.parse_news(espn_provider.fetch_news(slug,50),slug,50)
-      APP_CACHE.set(cache_key,{'items':rows},CACHE_TTL)
-     except Exception as e:
-      print('ESPN news error:',e);failures+=1;continue
-    items.extend(rows)
+    league_news=news['leagues'].get(slug)
+    if league_news:items.extend(league_news['items'] or [])
    if slugs and failures==len(slugs):
     return self.send_json({'items':[],'source':'espn','provider':'espn','available':False,'note':'League news is temporarily unavailable from the provider.'})
    seen=set();unique=[]
@@ -997,7 +1029,7 @@ class Handler(SimpleHTTPRequestHandler):
     league_name=espn_provider.LEAGUES.get(slugs[0],(slugs[0],))[0]
     own_reports=[r for r in own_reports if r.get('league')==league_name]
    merged=own_reports+unique
-   return self.send_json({'items':merged[:limit],'source':'espn','provider':'espn','available':True,'reports':len(own_reports),'league':espn_provider.LEAGUES.get(slugs[0],(slugs[0],))[0] if league_param else None,'total':len(merged)})
+   return self.send_json({'items':merged[:limit],'source':'espn','provider':'espn','available':True,'reports':len(own_reports),'league':espn_provider.LEAGUES.get(slugs[0],(slugs[0],))[0] if league_param else None,'total':len(merged),'updated_at':news['updated_at'],'stale':news['stale']})
   if p.path.startswith('/api/teams/') and p.path.endswith('/hub'):
    # Iteration 53: per-club hub — profile, squad, fixtures, results,
    # stats, all aggregated from stored records only.
@@ -1284,12 +1316,8 @@ class Handler(SimpleHTTPRequestHandler):
    if espn_enabled():
     slug=espn_provider.resolve_league(league) or espn_provider.configured_leagues()[0]
     try:
-     cached=APP_CACHE.get('provider:espn_standings:'+slug)
-     if isinstance(cached,dict) and isinstance(cached.get('items'),list):rows=cached['items']
-     else:
-      rows=espn_provider.parse_standings(espn_provider.fetch_standings(slug),slug)
-      APP_CACHE.set('provider:espn_standings:'+slug,{'items':rows},CACHE_TTL)
-     return self.send_json({'items':rows,'league_filter':league or espn_provider.LEAGUES.get(slug,(slug,))[0],'source':'espn','verified_live_feed':True,'provider':'espn','league_slug':slug})
+     table=ENGINE.standings(slug); rows=table['items']
+     return self.send_json({'items':rows,'league_filter':league or espn_provider.LEAGUES.get(slug,(slug,))[0],'source':'espn','verified_live_feed':not table['stale'],'provider':'espn','league_slug':slug,'updated_at':table['updated_at'],'stale':table['stale']})
     except Exception as e:
      print('ESPN standings error:',e)
    with connect() as c:matches=[dict(r) for r in c.execute("SELECT l.name AS league,ht.id AS home_id,ht.name AS home,at.id AS away_id,at.name AS away,m.home_score,m.away_score FROM matches m JOIN teams ht ON ht.id=m.home_id JOIN teams at ON at.id=m.away_id LEFT JOIN leagues l ON l.id=m.league_id WHERE m.status IN ('FT','AET','PEN') AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL AND (?='' OR l.name=? OR l.id=?)",(league,league,league))]

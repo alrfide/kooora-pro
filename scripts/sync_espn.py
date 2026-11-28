@@ -51,7 +51,8 @@ def main():
               'updated': outcome['merged'], 'merged': outcome['merged'],
               'unchanged': outcome['unchanged'], 'database': str(args.database)}
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    print(f"ESPN sync: {len(records)} fetched, {inserted} inserted, {updated} updated, {unchanged} unchanged")
+    print(f"ESPN sync: {report['fetched']} fetched, {report['inserted']} inserted, "
+          f"{report['updated']} updated, {report['unchanged']} unchanged")
     return 0
 
 

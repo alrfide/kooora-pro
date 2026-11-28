@@ -30,6 +30,13 @@ Domains of responsibility (full detail in docs/PROVIDERS.md):
                   formed year, alternate names (aliases feed the dedup
                   layer), squad lists and player bios. It NEVER owns
                   scores or fixture status.
+* football-json — OpenFootball archive (CC0): historical results and
+                  past-season fixtures. Never live; lowest merge
+                  priority for scores so it cannot overwrite a live
+                  provider's view of a current fixture (Phase 2).
+* football-data — football-data.org v4 cross-check for fixtures /
+                  results / standings, DISABLED until the owner
+                  registers a free token (FOOTBALL_DATA_TOKEN).
 """
 from __future__ import annotations
 
@@ -74,19 +81,36 @@ REGISTRY: dict[str, ProviderSpec] = {
         capabilities=frozenset({'fixtures'}),
         requires_key=True,
         notes='Licensed production path; active only when APIFOOTBALL_KEY is set.'),
+    'football-json': ProviderSpec(
+        name='football-json',
+        domains=('historical_results', 'fixtures', 'results'),
+        capabilities=frozenset({'fixtures'}),
+        requires_key=False,
+        notes='OpenFootball football.json archive (CC0-1.0, verified). '
+              'Historical backbone: complete past seasons, no key, no '
+              'rate limit. NOT a live or same-day source.'),
+    'football-data': ProviderSpec(
+        name='football-data',
+        domains=('fixtures', 'results', 'standings'),
+        capabilities=frozenset({'fixtures', 'standings', 'teams'}),
+        requires_key=True,
+        notes='football-data.org v4 (ADOPT-CONDITIONAL, Phase 1 audit): '
+              'adapter built but DISABLED until the owner registers a '
+              'free token in FOOTBALL_DATA_TOKEN. No calls are made '
+              'while the token is unset.'),
 }
 
 # Per-field merge priority: earlier provider wins for that field.
 # Providers not listed rank below all listed ones (see provider_rank).
 FIELD_PRIORITY: dict[str, tuple[str, ...]] = {
-    'home_score': ('espn', 'api-football', 'openligadb'),
-    'away_score': ('espn', 'api-football', 'openligadb'),
-    'status': ('espn', 'api-football', 'openligadb'),
+    'home_score': ('espn', 'api-football', 'football-data', 'openligadb', 'football-json'),
+    'away_score': ('espn', 'api-football', 'football-data', 'openligadb', 'football-json'),
+    'status': ('espn', 'api-football', 'football-data', 'openligadb', 'football-json'),
     'minute': ('espn', 'api-football'),
-    'kickoff': ('espn', 'api-football', 'openligadb'),
-    'league': ('espn', 'openligadb'),
-    'country': ('espn', 'openligadb', 'thesportsdb'),
-    'venue': ('thesportsdb', 'espn', 'openligadb'),
+    'kickoff': ('espn', 'api-football', 'football-data', 'openligadb', 'football-json'),
+    'league': ('espn', 'openligadb', 'football-data', 'football-json'),
+    'country': ('espn', 'openligadb', 'thesportsdb', 'football-data', 'football-json'),
+    'venue': ('thesportsdb', 'espn', 'openligadb', 'football-data'),
     'home_logo': ('thesportsdb', 'espn'),
     'away_logo': ('thesportsdb', 'espn'),
     'badge': ('thesportsdb',),

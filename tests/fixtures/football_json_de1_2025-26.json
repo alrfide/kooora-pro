@@ -1,0 +1,39 @@
+{
+ "name": "Deutsche Bundesliga 2025/26",
+ "matches": [
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-22",
+   "time": "20:30",
+   "team1": "FC Bayern München",
+   "team2": "RB Leipzig",
+   "score": {
+    "ft": [
+     6,
+     0
+    ],
+    "ht": [
+     3,
+     0
+    ]
+   }
+  },
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-23",
+   "time": "15:30",
+   "team1": "Eintracht Frankfurt",
+   "team2": "SV Werder Bremen",
+   "score": {
+    "ft": [
+     4,
+     1
+    ],
+    "ht": [
+     2,
+     0
+    ]
+   }
+  }
+ ]
+}
