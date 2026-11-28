@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "name": "starter-catalog",
+  "source": "seed",
+  "note": "Deterministic reference entities for offline development and cold starts. No scores, fixtures, live state or revenue data are seeded.",
+  "entities": [
+    {
+      "id": "seed-league-premier-league",
+      "type": "league",
+      "display_name": "Premier League",
+      "attributes": {"country": "England", "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-league-la-liga",
+      "type": "league",
+      "display_name": "La Liga",
+      "attributes": {"country": "Spain", "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-league-serie-a",
+      "type": "league",
+      "display_name": "Serie A",
+      "attributes": {"country": "Italy", "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-league-bundesliga",
+      "type": "league",
+      "display_name": "Bundesliga",
+      "attributes": {"country": "Germany", "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-arsenal",
+      "type": "team",
+      "display_name": "Arsenal",
+      "attributes": {"league_id": "seed-league-premier-league", "aliases": ["Arsenal FC", "AFC"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-chelsea",
+      "type": "team",
+      "display_name": "Chelsea",
+      "attributes": {"league_id": "seed-league-premier-league", "aliases": ["Chelsea FC"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-real-madrid",
+      "type": "team",
+      "display_name": "Real Madrid",
+      "attributes": {"league_id": "seed-league-la-liga", "aliases": ["Real Madrid CF"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-barcelona",
+      "type": "team",
+      "display_name": "Barcelona",
+      "attributes": {"league_id": "seed-league-la-liga", "aliases": ["FC Barcelona"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-inter",
+      "type": "team",
+      "display_name": "Inter",
+      "attributes": {"league_id": "seed-league-serie-a", "aliases": ["Inter Milan", "FC Internazionale"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-ac-milan",
+      "type": "team",
+      "display_name": "AC Milan",
+      "attributes": {"league_id": "seed-league-serie-a", "aliases": ["Milan"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-bayern-munich",
+      "type": "team",
+      "display_name": "Bayern Munich",
+      "attributes": {"league_id": "seed-league-bundesliga", "aliases": ["FC Bayern München"], "source": "seed", "seed": true}
+    },
+    {
+      "id": "seed-team-fc-cologne",
+      "type": "team",
+      "display_name": "FC Cologne",
+      "attributes": {"league_id": "seed-league-bundesliga", "aliases": ["1. FC Köln"], "source": "seed", "seed": true}
+    }
+  ]
+}

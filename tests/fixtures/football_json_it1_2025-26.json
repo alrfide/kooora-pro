@@ -1,0 +1,50 @@
+{
+ "name": "Italian Serie A 2025/26",
+ "matches": [
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-23",
+   "time": "18:30",
+   "team1": "Genoa CFC",
+   "team2": "US Lecce",
+   "score": [
+    0,
+    0
+   ]
+  },
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-23",
+   "time": "18:30",
+   "team1": "US Sassuolo Calcio",
+   "team2": "SSC Napoli",
+   "score": {
+    "ft": [
+     0,
+     2
+    ],
+    "ht": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-23",
+   "time": "20:45",
+   "team1": "AC Milan",
+   "team2": "US Cremonese",
+   "score": {
+    "ft": [
+     1,
+     2
+    ],
+    "ht": [
+     1,
+     1
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "name": "French Ligue 1 2025/26",
+ "matches": [
+  {
+   "round": "Matchday 34",
+   "date": "2026-05-17",
+   "time": "21:00",
+   "team1": "FC Nantes",
+   "team2": "Toulouse FC",
+   "status": "canceled"
+  },
+  {
+   "round": "Matchday 1",
+   "date": "2025-08-15",
+   "time": "20:45",
+   "team1": "Stade Rennais FC 1901",
+   "team2": "Olympique de Marseille",
+   "score": {
+    "ft": [
+     1,
+     0
+    ],
+    "ht": [
+     0,
+     0
+    ]
+   }
+  }
+ ]
+}

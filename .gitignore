@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Local state / secrets
+.env
+.env.*
+!.env.example
+database/*.db
+database/*.db-*
+*.log
+
+# Frontend / tooling
+node_modules/
+dist/
+build/
+.DS_Store

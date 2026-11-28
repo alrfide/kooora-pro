@@ -1,0 +1,17 @@
+# KOOORA PRO — standalone admin console image (Phase 2).
+# Build context: repository root. This image contains ONLY apps/admin and the
+# tiny proxy server; it never copies apps/web, so admin code cannot leak into
+# the public bundle. API authentication stays in the gateway.
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8081 \
+    API_UPSTREAM=http://127.0.0.1:8080
+WORKDIR /app
+COPY apps/admin ./apps/admin
+COPY services/api/admin ./services/api/admin
+RUN useradd --create-home --uid 10002 kooora-admin \
+ && chown -R kooora-admin:kooora-admin /app
+USER kooora-admin
+EXPOSE 8081
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8081')+'/', timeout=2)" || exit 1
+ENTRYPOINT ["python3", "services/api/admin/app.py"]

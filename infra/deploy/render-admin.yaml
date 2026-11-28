@@ -1,0 +1,18 @@
+# KOOORA PRO — separate admin console service (Phase 2).
+# Deploy this blueprint independently from infra/deploy/render.yaml.
+# API_UPSTREAM must point at the public API service; its /api/admin/* routes
+# are authorized server-side, so no admin secrets are needed in this process.
+services:
+  - type: web
+    name: kooora-pro-admin
+    runtime: docker
+    plan: free
+    dockerfilePath: infra/docker/Dockerfile.admin
+    dockerContext: .
+    envVars:
+      - key: PORT
+        value: 8081
+      - key: API_UPSTREAM
+        value: https://kooora-pro.onrender.com
+      - key: ADMIN_CONSOLE
+        value: "true"

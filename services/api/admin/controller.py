@@ -1,0 +1,32 @@
+"""Versioned controllers for the admin domain."""
+from __future__ import annotations
+
+from services.api.http.compat import compat, openapi_controller, docs_controller
+
+handle_admin_monitoring_get = compat('/api/v1/admin/monitoring', 'GET')
+handle_admin_me_get = compat('/api/v1/admin/me', 'GET')
+handle_admin_summary_get = compat('/api/v1/admin/summary', 'GET')
+handle_admin_audit_get = compat('/api/v1/admin/audit', 'GET')
+handle_admin_community_reports_get = compat('/api/v1/admin/community/reports', 'GET')
+handle_admin_monetization_subscriptions_get = compat('/api/v1/admin/monetization/subscriptions', 'GET')
+handle_admin_integration_summary_get = compat('/api/v1/admin/integration/summary', 'GET')
+handle_admin_integration_sync_runs_get = compat('/api/v1/admin/integration/sync-runs', 'GET')
+handle_admin_integration_match_details_get = compat('/api/v1/admin/integration/match-details', 'GET')
+handle_admin_integration_identity_review_get = compat('/api/v1/admin/integration/identity-review', 'GET')
+handle_admin_integration_entities_get = compat('/api/v1/admin/integration/entities', 'GET')
+handle_admin_integration_identity_suggestions_get = compat('/api/v1/admin/integration/identity-suggestions', 'GET')
+handle_admin_login_post = compat('/api/v1/admin/login', 'POST')
+handle_admin_logout_post = compat('/api/v1/admin/logout', 'POST')
+handle_admin_community_moderate_post = compat('/api/v1/admin/community/moderate', 'POST')
+handle_admin_hub_transfers_post = compat('/api/v1/admin/hub/transfers', 'POST')
+handle_admin_reports_generate_post = compat('/api/v1/admin/reports/generate', 'POST')
+handle_admin_matches_post = compat('/api/v1/admin/matches', 'POST')
+handle_admin_matches_delete_post = compat('/api/v1/admin/matches/delete', 'POST')
+handle_admin_integration_identity_review_link_post = compat('/api/v1/admin/integration/identity-review/link', 'POST')
+handle_admin_events_post = compat('/api/v1/admin/events', 'POST')
+handle_admin_events_delete_post = compat('/api/v1/admin/events/delete', 'POST')
+handle_admin_broadcast_entry_post = compat('/api/v1/admin/broadcast/entry', 'POST')
+handle_admin_broadcast_entry_delete_post = compat('/api/v1/admin/broadcast/entry/delete', 'POST')
+handle_admin_broadcast_override_post = compat('/api/v1/admin/broadcast/override', 'POST')
+handle_admin_broadcast_override_delete_post = compat('/api/v1/admin/broadcast/override/delete', 'POST')
+handle_admin_push_test_post = compat('/api/v1/admin/push/test', 'POST')

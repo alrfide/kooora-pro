@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "note": "Phase 6 performance budget. CI and tests fail when any limit is exceeded.",
+  "files": {
+    "apps/web/app.js": 110000,
+    "apps/web/style.css": 40000,
+    "apps/web/index.html": 22000,
+    "apps/web/monetization.js": 6000,
+    "apps/web/service-worker.js": 5000,
+    "apps/admin/admin.js": 21000,
+    "apps/admin/style.css": 41000,
+    "apps/admin/index.html": 9000
+  },
+  "gzip": {
+    "apps/web/app.js": 35000,
+    "apps/web/style.css": 10000,
+    "apps/admin/admin.js": 7000,
+    "apps/admin/style.css": 10000
+  },
+  "initial_payload": {
+    "web": 170000,
+    "admin": 70000
+  },
+  "html_rules": {
+    "defer_external_scripts": true,
+    "no_remote_runtime_assets": true,
+    "component_manifest_covers_sections": true
+  }
+}

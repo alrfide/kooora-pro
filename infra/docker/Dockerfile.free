@@ -1,0 +1,26 @@
+# KOOORA PRO — single-container free-launch image.
+# Build context: repository root. The monorepo phase (Phase 1) moved the
+# public bundle to apps/web, the gateway to services/api, the jobs to
+# services/workers and this launcher to infra/docker.
+# This image intentionally installs no third-party Python packages: the
+# free single-instance path uses SQLite and memory caches/sessions only.
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 \
+    DATA_PROVIDER=espn APP_TOPOLOGY=single \
+    KOOORA_PRIMARY_BACKEND=sqlite MONETIZATION_MODE=off
+WORKDIR /app
+COPY apps/web ./apps/web
+COPY services/api ./services/api
+COPY services/workers ./services/workers
+COPY database ./database
+COPY infra/docker ./infra/docker
+COPY docs ./docs
+RUN mkdir -p /app/database \
+ && chmod +x /app/infra/docker/start-free.sh \
+ && useradd --create-home --uid 10001 kooora \
+ && chown -R kooora:kooora /app
+USER kooora
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=120s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8080')+'/api/health/ready', timeout=2)" || exit 1
+ENTRYPOINT ["/app/infra/docker/start-free.sh"]

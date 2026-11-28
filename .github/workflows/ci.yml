@@ -1,0 +1,100 @@
+name: CI gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Static gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile, budget, bundle syntax, migration pairs
+        run: python infra/ci/gates.py --group static
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit suite
+        run: python infra/ci/gates.py --group unit
+
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: HTTP/migration integration suite
+        run: python infra/ci/gates.py --group integration
+
+  e2e:
+    name: E2E suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: E2E suite
+        run: python infra/ci/gates.py --group e2e
+
+  images:
+    name: Image build and runtime smoke
+    needs: [static, unit, integration, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build public image
+        run: docker build -f infra/docker/Dockerfile.free -t kooora-pro:ci .
+      - name: Build admin image
+        run: docker build -f infra/docker/Dockerfile.admin -t kooora-pro-admin:ci .
+      - name: Smoke test public gateway
+        run: |
+          docker run -d --name kooora-public -p 18080:8080 \
+            --entrypoint python3 kooora-pro:ci services/api/server.py
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health/ready >/tmp/kooora-ready.json; then
+              cat /tmp/kooora-ready.json
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs kooora-public
+          exit 1
+      - name: Smoke test admin console
+        run: |
+          docker run -d --name kooora-admin -p 18081:8081 \
+            -e API_UPSTREAM=http://127.0.0.1:18080 kooora-pro-admin:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18081/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs kooora-admin
+          exit 1
+      - name: Cleanup containers
+        if: always()
+        run: docker rm -f kooora-public kooora-admin || true

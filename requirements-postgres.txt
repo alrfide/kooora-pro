@@ -1,0 +1,4 @@
+# Optional PostgreSQL driver for KOOORA_PRIMARY_BACKEND=postgres,
+# KOOORA_CANONICAL_BACKEND=postgres and database/migrate.py.
+# The default SQLite/free deployment installs no third-party packages.
+psycopg[binary]>=3.1,<4
