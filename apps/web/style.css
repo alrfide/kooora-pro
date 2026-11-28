@@ -1,6 +1,5 @@
-/* KOOORA PRO design system — "Stadium Night" (Stage 2 redesign):
-   near-black surfaces, pitch green + gold accents, live red, Cairo
-   self-hosted (fonts/). Dark default; light via html[data-theme]. */
+/* KOOORA PRO design system — "Stadium Night": dark surfaces, pitch
+   green + gold accents, live red, self-hosted Cairo (fonts/). */
 :root{
   color-scheme:dark;
   --navy:#050d18;            /* page background */
@@ -72,29 +71,10 @@ input,textarea{font:inherit}
 .section-head{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:28px}
 h2{font-size:clamp(28px,4vw,42px);margin:8px 0;letter-spacing:-.5px}
 .state{color:var(--muted);padding:15px 0;font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .card{background:linear-gradient(180deg,var(--panel-3),var(--panel) 55%);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow);transition:transform .15s ease,border-color .15s ease}
 .card:hover{transform:translateY(-2px);border-color:var(--line-strong)}
-.card-top{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase}
-.teams{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:25px 0;font-weight:750;font-size:17px}
-.team{flex:1;min-width:0}
-.team:last-child{text-align:end}
-.score{font-size:26px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.5px;padding:4px 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px}
-.meta{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
-.badge{color:var(--green);background:var(--green-soft);font-size:10px;font-weight:800;letter-spacing:.6px;border:1px solid rgba(46,230,168,.4);padding:3px 8px;border-radius:20px;white-space:nowrap}
-/* Status states — classes added by render() in Iteration 47 (st-*, is-live, is-demo) */
-.card.is-live{border-color:rgba(255,82,82,.45)}
-.card.is-live .badge{color:#fff;background:var(--live);border-color:var(--live);animation:live-pulse 1.6s ease-in-out infinite}
-.card.is-live .score{color:var(--green);border-color:rgba(46,230,168,.4)}
-.card.st-ft .badge{color:var(--muted);background:transparent;border-color:var(--line-strong)}
-.card.st-ft .score{color:var(--white)}
-.card.st-ns .score{color:var(--muted)}
-.card.st-pst .badge,.card.st-canc .badge,.card.st-abd .badge{color:var(--amber);background:rgba(255,182,72,.1);border-color:rgba(255,182,72,.45)}
-.card.is-demo .badge{color:var(--amber);background:rgba(255,182,72,.1);border-color:rgba(255,182,72,.45)}
-@keyframes live-pulse{0%,100%{opacity:1}50%{opacity:.55}}
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
-/* Loading skeletons (injected by load() in Iteration 47) */
-.card.skeleton{pointer-events:none}
+/* Loading skeletons */
 .skel-line{height:14px;border-radius:6px;margin:14px 0;background:linear-gradient(90deg,var(--panel-3) 25%,var(--line-strong) 50%,var(--panel-3) 75%);background-size:200% 100%;animation:shimmer 1.2s linear infinite}
 .skel-line.w40{width:40%}.skel-line.w60{width:60%}.skel-line.w80{width:80%}
 .leagues{background:var(--bg-2)}
@@ -105,7 +85,6 @@ h2{font-size:clamp(28px,4vw,42px);margin:8px 0;letter-spacing:-.5px}
 .about p{color:var(--muted);max-width:650px}
 footer{border-top:1px solid var(--line);padding:25px clamp(20px,8vw,120px);color:var(--muted);font-size:13px}
 html[dir=rtl] body{text-align:right}
-html[dir=rtl] .team:last-child{text-align:start}
 html[dir=rtl] .section-head{flex-direction:row}
 @media(max-width:650px){header{min-height:68px;flex-wrap:wrap;gap:10px;padding-block:12px}nav{order:3;width:100%;justify-content:space-around}.hero{padding-top:75px}.section{padding-top:55px}.hero h1{letter-spacing:-1.5px}}
 
@@ -181,11 +160,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .calendar-controls label{display:grid;gap:6px;color:var(--muted);font-size:13px}
 .calendar-controls input{background:var(--field);color:var(--white);border:1px solid var(--line-strong);padding:10px;border-radius:10px}
 .calendar-results{display:grid;gap:14px}
-.calendar-day{padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
-.calendar-day h3{margin:0 0 12px;color:var(--green)}
-.calendar-match{display:grid;grid-template-columns:minmax(100px,1fr) minmax(220px,2fr) minmax(160px,1fr);gap:12px;padding:11px 0;border-top:1px solid var(--line);align-items:center}
-.calendar-match span,.calendar-match small{color:var(--muted);font-size:12px}
-@media(max-width:650px){.match-detail-head{align-items:flex-start}.calendar-match{grid-template-columns:1fr;gap:4px}}
+@media(max-width:650px){.match-detail-head{align-items:flex-start}}
 
 /* ---------- Scouting & predictions (Iterations 26–28) ---------- */
 .scouting-panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.2rem;margin:1.2rem 0}
@@ -277,10 +252,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
  .section{padding:48px 16px}
  .section-head{align-items:center;gap:12px}
  .section-head h2{font-size:26px}
- .grid{grid-template-columns:1fr}
  .card{padding:16px}
- .teams{gap:7px;margin:18px 0;font-size:16px}
- .score{font-size:22px;padding:3px 10px}
  .calendar-controls,.scouting-controls{display:grid;grid-template-columns:1fr;gap:12px}
  .calendar-controls label,.scouting-controls label{min-width:0}
  .calendar-controls input,.scouting-controls input,.calendar-controls select,.scouting-controls select{width:100%;min-height:44px}
@@ -304,7 +276,6 @@ html[data-theme="light"]{
   --header-bg:rgba(243,246,248,.9);--dock-bg:rgba(243,246,248,.96);
   --shadow:0 10px 30px rgba(13,34,51,.1);--shadow-lg:0 18px 55px rgba(13,34,51,.22);
 }
-html[data-theme="light"] .card.is-live .badge{color:#fff}
 html[data-theme="light"]{--gold:#a87b14;--text:#0d2233;--surface-muted:#dde7ec;--panel-soft:rgba(13,34,51,.04)}
 html[data-theme="light"] .match-open{background:var(--green-soft)}
 @media(prefers-color-scheme:light){
@@ -317,7 +288,6 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
     --header-bg:rgba(243,246,248,.9);--dock-bg:rgba(243,246,248,.96);
     --shadow:0 10px 30px rgba(13,34,51,.1);--shadow-lg:0 18px 55px rgba(13,34,51,.22);
   }
-  html[data-theme="system"] .card.is-live .badge{color:#fff}
   html[data-theme="system"]{--gold:#a87b14;--text:#0d2233;--surface-muted:#dde7ec;--panel-soft:rgba(13,34,51,.04)}
 }
 
@@ -335,7 +305,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
     min-height: 44px;
   }
   .news-list { grid-template-columns: 1fr; }
-  .grid, .directory-grid {
+  .directory-grid {
     content-visibility: auto;
     contain-intrinsic-size: 1px 420px;
   }
@@ -348,10 +318,6 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
   object-fit: contain;
   vertical-align: -7px;
   margin-inline-end: 6px;
-}
-.teams .team:last-child .team-logo {
-  margin-inline-end: 0;
-  margin-inline-start: 6px;
 }
 .match-detail-head .team-logo {
   width: 30px;
@@ -423,7 +389,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 #ios-install-close{background:var(--green);color:var(--green-ink);border-color:transparent;font-weight:800;width:100%;min-height:44px}
 @media(max-width:760px){.install-banner{bottom:calc(86px + env(safe-area-inset-bottom))}}
 
-/* Phase 9: monetization test machinery (only rendered under MONETIZATION_MODE=test; slot boxes reserve height). */
+/* Phase 9: monetization test machinery (MONETIZATION_MODE=test only). */
 .ad-slot{display:flex;align-items:center;justify-content:center;gap:10px;min-height:96px;margin:14px auto;max-width:880px;padding:14px;border:1.5px dashed var(--line-strong);border-radius:14px;background:var(--panel-soft,rgba(255,255,255,.03));color:var(--muted);text-align:center}
 .ad-slot-tag{font-size:11px;font-weight:800;letter-spacing:.08em;border:1px solid var(--line-strong);border-radius:999px;padding:2px 9px;color:var(--muted)}
 .ad-slot-label{font-size:13.5px}
@@ -543,3 +509,24 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .skel-avatar{width:38px;height:38px;border-radius:50%;flex:none;background:linear-gradient(90deg,var(--panel-3) 25%,var(--line-strong) 50%,var(--panel-3) 75%);background-size:200% 100%;animation:shimmer 1.2s linear infinite}
 .card--flat{background:var(--panel);box-shadow:none}
 .card--gold{border-color:rgba(233,180,76,.45)}
+
+/* Stage 3: home view (views/home.js) — composed landing sections. */
+.home{padding-top:38px;background:var(--bg-2)}
+.home-block{margin-bottom:36px}
+.home-block:last-child{margin-bottom:0}
+.home .section-head{margin-bottom:16px}
+.home .section-head h2{font-size:clamp(22px,3vw,30px)}
+.home-more{display:inline-flex;margin-top:14px}
+.home-leagues{display:flex;flex-wrap:wrap;gap:9px}
+.home-leagues a{text-decoration:none}
+.home-leagues a:hover{border-color:var(--gold);color:var(--gold)}
+.home-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px;align-items:start}
+.home-grid .stats-panel h3{margin-top:0}
+.news-card--featured{grid-column:1/-1}
+.news-card--featured .news-body h3{font-size:1.35rem}
+.news-card--featured .news-img{aspect-ratio:21/9}
+.home-featured-tag{color:var(--gold);font-weight:800}
+.transfer-arrow{color:var(--gold);font-weight:800;padding:0 2px}
+.buzz-counts{white-space:nowrap;color:var(--muted);font-size:12.5px}
+.buzz-counts b{color:var(--white);font-size:14px}
+@media(max-width:760px){.home{padding-top:28px}.home-block{margin-bottom:28px}}

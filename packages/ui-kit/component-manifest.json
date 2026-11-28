@@ -2,6 +2,12 @@
   "version": 1,
   "description": "Phase 6 component boundaries for the no-build web bundle. Each root is owned by one renderer; new UI must be added here before it is shipped.",
   "web": {
+    "home": {
+      "root": "#home",
+      "renderer": "renderHome",
+      "state": "homeData",
+      "bundle": "views/home.js"
+    },
     "matches": {"root": "#matches", "renderer": "renderFeed", "state": "feedData", "bundle": "app.js"},
     "leagues": {"root": "#leagues", "renderer": "renderLeagueList", "state": "feedData", "bundle": "app.js"},
     "directory": {"root": "#directory", "renderer": "searchDirectory", "state": "catalogData", "bundle": "app.js"},

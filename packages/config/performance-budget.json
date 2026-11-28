@@ -3,6 +3,7 @@
   "note": "Phase 6 performance budget. CI and tests fail when any limit is exceeded.",
   "files": {
     "apps/web/app.js": 120000,
+    "apps/web/views/home.js": 19000,
     "apps/web/style.css": 40000,
     "apps/web/index.html": 22000,
     "apps/web/monetization.js": 6000,
