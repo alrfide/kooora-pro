@@ -77,6 +77,7 @@ fi
   sleep 20
   nice -n 10 python3 services/workers/sync_football_json.py >/dev/null 2>&1 || true
   nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
+  nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true
   nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
   TICK=0
   while true; do

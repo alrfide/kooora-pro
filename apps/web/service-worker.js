@@ -1,6 +1,6 @@
 /* KOOORA PRO PWA shell. Never cache authenticated or community API responses. */
 /* Iteration 52: grouped league feed, full Arabic re-render, lazy team map. */
-const CACHE_NAME='kooora-pro-shell-v45';
+const CACHE_NAME='kooora-pro-shell-v46';
 const SHELL=['/','/index.html','/style.css','/app.js','/manifest.webmanifest','/offline.html','/icons/icon.svg','/icons/icon-192.png','/icons/icon-512.png'];
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));

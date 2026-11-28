@@ -490,6 +490,16 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 #feed-sentinel{height:1px}
 .skeleton-groups{display:flex;flex-direction:column;gap:18px}
 .skeleton-group{padding:16px 18px}
+/* Phase 6: freshness badges, friendly error states, retry buttons */
+.freshness{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin-inline-start:8px;vertical-align:middle}
+.freshness.is-stale{color:var(--amber);border-color:rgba(255,182,72,.45);background:rgba(255,182,72,.08)}
+.state.is-stale{color:var(--amber)}
+.error-state{border:1px dashed rgba(255,182,72,.45);background:rgba(255,182,72,.06);border-radius:var(--radius);padding:16px 18px;text-align:center;color:var(--white)}
+.error-state p{margin:0 0 10px}
+.error-state small{color:var(--muted)}
+.retry-btn{min-height:44px;padding:9px 22px;border-radius:999px;border:1px solid var(--green);background:transparent;color:var(--green);font-weight:700;cursor:pointer}
+.retry-btn:hover{background:var(--green);color:#04140a}
+.skeleton-lines{padding:4px 0}
 .league-list li{list-style:none}
 .league-list a{display:inline-flex;align-items:center;gap:9px;padding:10px 15px;border:1px solid var(--line-strong);border-radius:30px;color:var(--white);font-size:14px;font-weight:600;background:var(--panel);text-decoration:none;transition:border-color .15s ease,color .15s ease}
 .league-list a:hover{border-color:var(--green);color:var(--green)}

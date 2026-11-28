@@ -62,6 +62,8 @@ class FreeSportsDataEngine:
                  standings_fetcher: Callable[[str], list[dict]] | None = None,
                  news_fetcher: Callable[[str, int], list[dict]] | None = None,
                  summary_fetcher: Callable[[str, str], dict] | None = None,
+                 teams_fetcher: Callable[[], list] | None = None,
+                 leagues_fetcher: Callable[[], list] | None = None,
                  store_matches: Callable[[], list[dict]] | None = None,
                  spawn: Callable[[Callable[[], Any]], Any] | None = None,
                  clock: Callable[[], float] = time.time,
@@ -72,6 +74,8 @@ class FreeSportsDataEngine:
         self._standings_fetcher = standings_fetcher
         self._news_fetcher = news_fetcher
         self._summary_fetcher = summary_fetcher
+        self._teams_fetcher = teams_fetcher
+        self._leagues_fetcher = leagues_fetcher
         self._store_matches = store_matches
         self._spawn = spawn or _background_thread
         self._clock = clock
@@ -160,6 +164,47 @@ class FreeSportsDataEngine:
         newest results)."""
         self.cache.invalidate('standings')
         self.cache.invalidate('evaluation')
+        self.cache.invalidate('team_metadata')
+
+    # -- catalogue indexes (teams / leagues) ------------------------------
+    def _catalogue_index(self, key: str, fetcher: Callable[[], list] | None,
+                         domain: str = 'team_metadata') -> dict:
+        """Derived catalogue index (team names / league list) under the
+        team_metadata policy (24 h freshness).
+
+        Phase 6: the /api/teams and /api/leagues handlers used to call
+        the gateway's matches() and re-derive these lists from every
+        stored match payload on every request — a full catalogue parse
+        (~7.4k JSON payloads) to produce a few hundred names, measured
+        at 2.06-2.30 s warm on the free tier in the Phase 1 audit. The
+        fetchers now read indexed SQL columns, and the result is
+        envelope-cached: fresh entries are served directly, stale ones
+        are served labelled stale while one background rebuild runs.
+        Returns {'items', 'source', 'updated_at', 'stale'}.
+        """
+        entry = self.cache.get_entry(domain, key)
+        if entry is not None and entry.get('items') is not None:
+            result = self._entry_result(domain, entry)
+            if result['stale']:
+                self._spawn_once(domain, key,
+                                 lambda: self._refresh_index(domain, key, fetcher))
+            return result
+        items = self._fetch('store', lambda: self._require(fetcher, key)())
+        entry = self.cache.put(domain, key, items, source='store')
+        return self._entry_result(domain, entry)
+
+    def _refresh_index(self, domain: str, key: str,
+                       fetcher: Callable[[], list] | None) -> None:
+        items = self._fetch('store', lambda: self._require(fetcher, key)())
+        self.cache.put(domain, key, items, source='store')
+
+    def teams(self) -> dict:
+        """Sorted distinct team names appearing in stored matches."""
+        return self._catalogue_index('teams', self._teams_fetcher)
+
+    def leagues(self) -> dict:
+        """Distinct {name, country} league rows from stored matches."""
+        return self._catalogue_index('leagues', self._leagues_fetcher)
 
     # -- news ------------------------------------------------------------
     def news_for_leagues(self, slugs: list[str], limit: int = 50,
