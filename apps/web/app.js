@@ -1,32 +1,32 @@
 const langs=['ar','en','fr','es','de','it','pt','tr','ru','zh-Hans','zh-Hant','ja','ko','nl','id','hi'];
 const names={ar:'العربية',en:'English',fr:'Français',es:'Español',de:'Deutsch',it:'Italiano',pt:'Português',tr:'Türkçe',ru:'Русский','zh-Hans':'简体中文','zh-Hant':'繁體中文',ja:'日本語',ko:'한국어',nl:'Nederlands',id:'Bahasa Indonesia',hi:'हिन्दी'};
 const dict={
-en:{matches:'Matches',news:'News',transfers:'Transfers',leagues:'Competitions',directory:'Directory',directoryTitle:'Explore the football directory',directoryNote:'Browse imported teams, leagues and players. Profiles show only stored records and their known source.',standingsTitle:'Stored league tables',scorersTitle:'Top scorers',about:'About',eyebrow:'THE GLOBAL FOOTBALL CENTRE',headline:'Every match.<br><em>One destination.</em>',intro:'Live scores, fixtures and results from the world of football.',explore:'Explore matches ↓',matchday:'MATCH CENTRE',today:'Matches & results',refresh:'↻ Refresh',competitions:'COMPETITIONS',follow:'Follow the game worldwide.',abouttext:'A global football platform. Demo fixtures are clearly labelled; live scores require a licensed data provider key.',footer:'Football, without borders.'},
-ar:{matches:'المباريات',news:'الأخبار',transfers:'الانتقالات',leagues:'البطولات',directory:'دليل الكرة',directoryTitle:'اكتشف دليل كرة القدم',directoryNote:'تصفح الفرق والبطولات واللاعبين المستوردين. تعرض الملفات البيانات المحفوظة ومصادرها المعروفة فقط.',standingsTitle:'ترتيب البطولات المحفوظ',scorersTitle:'الهدافون',about:'حول المنصة',eyebrow:'مركز كرة القدم العالمي',headline:'كل المباريات.<br><em>في مكان واحد.</em>',intro:'النتائج والمواعيد والتحديثات من عالم كرة القدم.',explore:'استكشف المباريات ↓',matchday:'مركز المباريات',today:'المباريات والنتائج',refresh:'↻ تحديث',competitions:'البطولات',follow:'تابع اللعبة حول العالم.',abouttext:'منصة كرة قدم عالمية. مباريات العرض التجريبي محددة بوضوح؛ النتائج المباشرة تتطلب مفتاح مزود بيانات مرخصاً.',footer:'كرة القدم بلا حدود.'},
-fr:{matches:'Matchs',leagues:'Compétitions',about:'À propos',eyebrow:'LE CENTRE MONDIAL DU FOOTBALL',headline:'Chaque match.<br><em>Une destination.</em>',intro:'Scores, calendriers et résultats du football mondial.',explore:'Voir les matchs ↓',matchday:'CENTRE DES MATCHS',today:'Matchs et résultats',refresh:'↻ Actualiser',competitions:'COMPÉTITIONS',follow:'Suivez le football partout.',abouttext:'Les matchs de démonstration sont identifiés. Les scores en direct nécessitent une clé fournisseur autorisée.',footer:'Le football sans frontières.'},
-es:{matches:'Partidos',leagues:'Competiciones',about:'Acerca de',eyebrow:'EL CENTRO MUNDIAL DEL FÚTBOL',headline:'Cada partido.<br><em>Un destino.</em>',intro:'Marcadores, calendarios y resultados del fútbol mundial.',explore:'Ver partidos ↓',matchday:'CENTRO DE PARTIDOS',today:'Partidos y resultados',refresh:'↻ Actualizar',competitions:'COMPETICIONES',follow:'Sigue el fútbol en todo el mundo.',abouttext:'Los partidos de demostración están identificados. Los resultados en directo requieren una clave autorizada.',footer:'Fútbol sin fronteras.'},
-de:{matches:'Spiele',leagues:'Wettbewerbe',about:'Über uns',eyebrow:'DAS GLOBALE FUSSBALLZENTRUM',headline:'Jedes Spiel.<br><em>Ein Ziel.</em>',intro:'Live-Ergebnisse, Spielpläne und Resultate aus aller Welt.',explore:'Spiele entdecken ↓',matchday:'SPIELZENTRUM',today:'Spiele & Ergebnisse',refresh:'↻ Aktualisieren',competitions:'WETTBEWERBE',follow:'Fußball weltweit verfolgen.',abouttext:'Demospiele sind gekennzeichnet. Live-Ergebnisse benötigen einen lizenzierten API-Schlüssel.',footer:'Fußball ohne Grenzen.'},
-it:{matches:'Partite',leagues:'Competizioni',about:'Informazioni',eyebrow:'IL CENTRO MONDIALE DEL CALCIO',headline:'Ogni partita.<br><em>Un’unica destinazione.</em>',intro:'Risultati, calendari e punteggi del calcio mondiale.',explore:'Scopri le partite ↓',matchday:'CENTRO PARTITE',today:'Partite e risultati',refresh:'↻ Aggiorna',competitions:'COMPETIZIONI',follow:'Segui il calcio nel mondo.',abouttext:'Le partite demo sono segnalate. I risultati in diretta richiedono una chiave API autorizzata.',footer:'Calcio senza confini.'},
-pt:{matches:'Jogos',leagues:'Competições',about:'Sobre',eyebrow:'O CENTRO GLOBAL DO FUTEBOL',headline:'Cada jogo.<br><em>Um só destino.</em>',intro:'Resultados, calendários e jogos do futebol mundial.',explore:'Ver jogos ↓',matchday:'CENTRO DE JOGOS',today:'Jogos e resultados',refresh:'↻ Atualizar',competitions:'COMPETIÇÕES',follow:'Acompanhe o futebol mundial.',abouttext:'Jogos de demonstração estão identificados. Resultados ao vivo exigem uma chave de API licenciada.',footer:'Futebol sem fronteiras.'},
-tr:{matches:'Maçлар',leagues:'Turnuvalar',about:'Hakkında',eyebrow:'KÜRESEL FUTBOL MERKEZİ',headline:'Her maç.<br><em>Tek adres.</em>',intro:'Dünya futbolundan skorlar, fikstürler ve sonuçlar.',explore:'Maçları keşfet ↓',matchday:'MAÇ MERKEZİ',today:'Maçlar ve sonuçlar',refresh:'↻ Yenile',competitions:'TURNUVALAR',follow:'Futbolu dünyayla takip edin.',abouttext:'Demo maçlar açıkça işaretlenir. Canlı skorlar lisanslı veri sağlayıcı anahtarı gerektirir.',footer:'Sınırsız futbol.'},
-ru:{matches:'Матчи',leagues:'Турниры',about:'О проекте',eyebrow:'ГЛОБАЛЬНЫЙ ФУТБОЛЬНЫЙ ЦЕНТР',headline:'Каждый матч.<br><em>В одном месте.</em>',intro:'Счёт, расписание и результаты мирового футбола.',explore:'Смотреть матчи ↓',matchday:'ЦЕНТР МАТЧЕЙ',today:'Матчи и результаты',refresh:'↻ Обновить',competitions:'ТУРНИРЫ',follow:'Следите за футболом по всему миру.',abouttext:'Демо-матчи отмечены. Для live-результатов нужен лицензированный API-ключ.',footer:'Футбол без границ.'},
-'zh-Hans':{matches:'比赛',leagues:'赛事',about:'关于',eyebrow:'全球足球中心',headline:'每一场比赛。<br><em>尽在一处。</em>',intro:'全球足球比分、赛程和赛果。',explore:'查看比赛 ↓',matchday:'比赛中心',today:'比赛与结果',refresh:'↻ 刷新',competitions:'赛事',follow:'关注世界各地的足球。',abouttext:'演示比赛均有明确标记。实时比分需要授权数据服务商密钥。',footer:'足球无国界。'},
-'zh-Hant':{matches:'賽事',leagues:'賽事錦標',about:'關於',eyebrow:'全球足球中心',headline:'每一場比賽。<br><em>盡在一處。</em>',intro:'全球足球比分、賽程與賽果。',explore:'查看賽事 ↓',matchday:'比賽中心',today:'賽事與結果',refresh:'↻ 重新整理',competitions:'賽事',follow:'關注世界各地的足球。',abouttext:'示範賽事均有明確標示。即時比分需要授權資料供應商金鑰。',footer:'足球無國界。'},
-ja:{matches:'試合',leagues:'大会',about:'概要',eyebrow:'グローバルサッカーセンター',headline:'すべての試合を。<br><em>ここひとつに。</em>',intro:'世界中のサッカーのスコア、日程、結果。',explore:'試合を見る ↓',matchday:'試合センター',today:'試合と結果',refresh:'↻ 更新',competitions:'大会',follow:'世界のサッカーを追いかけよう。',abouttext:'デモ試合は明示されています。ライブスコアには正規のAPIキーが必要です。',footer:'国境のないサッカー。'},
-ko:{matches:'경기',leagues:'대회',about:'소개',eyebrow:'글로벌 축구 센터',headline:'모든 경기.<br><em>한 곳에서.</em>',intro:'세계 축구 점수, 일정 및 결과.',explore:'경기 보기 ↓',matchday:'매치 센터',today:'경기 및 결과',refresh:'↻ 새로고침',competitions:'대회',follow:'전 세계 축구를 만나보세요.',abouttext:'데모 경기는 명확히 표시됩니다. 실시간 점수에는 라이선스 API 키가 필요합니다.',footer:'국경 없는 축구.'},
-nl:{matches:'Wedstrijden',leagues:'Competities',about:'Over ons',eyebrow:'HET WERELDWIJDE VOETBALCENTRUM',headline:'Elke wedstrijd.<br><em>Eén bestemming.</em>',intro:'Live scores, speelschema’s en uitslagen van over de hele wereld.',explore:'Bekijk wedstrijden ↓',matchday:'WEDSTRIJDENCENTRUM',today:'Wedstrijden en uitslagen',refresh:'↻ Vernieuwen',competitions:'COMPETITIES',follow:'Volg voetbal wereldwijd.',abouttext:'Demowedstrijden zijn duidelijk gemarkeerd. Live scores vereisen een gelicentieerde API-sleutel.',footer:'Voetbal zonder grenzen.'},
-id:{matches:'Pertandingan',leagues:'Kompetisi',about:'Tentang',eyebrow:'PUSAT SEPAK BOLA GLOBAL',headline:'Setiap pertandingan.<br><em>Satu tujuan.</em>',intro:'Skor, jadwal, dan hasil sepak bola dunia.',explore:'Jelajahi pertandingan ↓',matchday:'PUSAT PERTANDINGAN',today:'Pertandingan & hasil',refresh:'↻ Muat ulang',competitions:'KOMPETISI',follow:'Ikuti sepak bola seluruh dunia.',abouttext:'Pertandingan demo diberi label. Skor langsung memerlukan kunci API berlisensi.',footer:'Sepak bola tanpa batas.'},
-hi:{matches:'मैच',leagues:'प्रतियोगिताएँ',about:'परिचय',eyebrow:'वैश्विक फुटबॉल केंद्र',headline:'हर मैच।<br><em>एक ही जगह।</em>',intro:'दुनिया भर के फुटबॉल स्कोर, कार्यक्रम और परिणाम।',explore:'मैच देखें ↓',matchday:'मैच सेंटर',today:'मैच और परिणाम',refresh:'↻ रीफ़्रेश',competitions:'प्रतियोगिताएँ',follow:'दुनिया भर के फुटबॉल से जुड़े रहें।',abouttext:'डेमो मैच स्पष्ट रूप से चिह्नित हैं। लाइव स्कोर के लिए लाइसेंस प्राप्त API कुंजी चाहिए।',footer:'सीमाओं से परे फुटबॉल।'}};
+en:{matches:'Matches',news:'News',transfers:'Transfers',leagues:'Competitions',directory:'Directory',directoryTitle:'Explore the football directory',directoryNote:'Search clubs, players and competitions — profiles show stored records only, and where they came from.',standingsTitle:'Stored league tables',scorersTitle:'Top scorers',about:'About',eyebrow:'THE GLOBAL FOOTBALL CENTRE',headline:'Every match.<br><em>One destination.</em>',intro:'Live scores, full match centres and data-driven predictions for world football — free, in 16 languages, Arabic first.',explore:'Explore matches ↓',matchday:'MATCH CENTRE',today:'Matches & results',refresh:'↻ Refresh',competitions:'COMPETITIONS',follow:'Follow the game worldwide.',prop1:'Live scores & full match centres: events, lineups, statistics',prop2:'22 leagues with tables, scorers & transfers',prop3:'Predictions with measured, published accuracy — never promises',prop4:'Fan community: live match chat, polls & goal alerts',matchesSub:'Every fixture, live score and result — open any match for its full centre: events, lineups, statistics and head-to-head.',leaguesSub:'All 22 competitions grouped by country — open any league for its fixtures, table and top scorers.',newsSub:'World football headlines, plus KOOORA PRO reports written from real stored match data.',calendarSub:'Pick any date range and browse fixtures and results day by day.',predictionsSub:'Statistical probabilities from stored results, with measured model accuracy published below — a model, never a guarantee.',scoutingSub:'Player profiles, same-position comparisons and squad analysis — all derived from imported match data.',communitySub:'Matchday posts, live match chat, fan polls and player ratings — sign in to join the conversation.',aboutLead:'KOOORA PRO is a free global football centre: live scores, fixtures and results from 22 leagues, with a full match centre behind every game.',aboutDo1:'Follow any match live, minute by minute — and open its full centre: events, lineups, statistics, head-to-head',aboutDo2:'Track your club: fixtures, results, squad and transfers',aboutDo3:'Create a free account for goal alerts and a feed personalised to your teams',aboutDo4:'Read match reports, join the fan community and judge prediction models by their published accuracy',aboutData:'Where the data comes from: scores and fixtures arrive from live public sources (including ESPN) and other free feeds; reports are generated from stored platform match data; predictions are statistical models with measured, published accuracy — information, never guarantees.',footer:'Football, without borders.'},
+ar:{matches:'المباريات',news:'الأخبار',transfers:'الانتقالات',leagues:'البطولات',directory:'دليل الكرة',directoryTitle:'اكتشف دليل كرة القدم',directoryNote:'ابحث عن الأندية واللاعبين والبطولات — الملفات تعرض السجلات المخزنة فقط ومصدرها.',standingsTitle:'ترتيب البطولات المحفوظ',scorersTitle:'الهدافون',about:'حول المنصة',eyebrow:'مركز كرة القدم العالمي',headline:'كل المباريات.<br><em>في مكان واحد.</em>',intro:'نتائج مباشرة ومراكز مباريات متكاملة وتوقعات مبنية على البيانات لكرة القدم العالمية — مجاناً، بـ16 لغة، والعربية أولاً.',explore:'استكشف المباريات ↓',matchday:'مركز المباريات',today:'المباريات والنتائج',refresh:'↻ تحديث',competitions:'البطولات',follow:'تابع اللعبة حول العالم.',prop1:'نتائج مباشرة ومراكز مباريات كاملة: أحداث وتشكيلات وإحصائيات',prop2:'22 بطولة بجداولها وهدافيها وانتقالاتها',prop3:'توقعات بدقة مقاسة ومنشورة — لا وعود أبداً',prop4:'مجتمع الجماهير: دردشة مباشرة واستطلاعات وتنبيهات أهداف',matchesSub:'كل المباريات والنتائج المباشرة — افتح أي مباراة لمركزها الكامل: الأحداث والتشكيلات والإحصائيات والمواجهات المباشرة.',leaguesSub:'البطولات الـ22 كلها، مجمعة حسب الدولة — افتح أي بطولة لمبارياتها وجدولها وهدافيها.',newsSub:'عناوين كرة القدم العالمية، وتقارير كووورة برو المكتوبة من بيانات مباريات حقيقية مخزنة.',calendarSub:'اختر أي فترة زمنية وتصفح المباريات والنتائج يوماً بيوم.',predictionsSub:'احتمالات إحصائية محسوبة من نتائج مخزنة، ودقة النموذج المقاسة منشورة بالأسفل — نموذج إحصائي، لا ضمان أبداً.',scoutingSub:'ملفات اللاعبين ومقارنات لاعبي المركز الواحد وتحليل التشكيلات — كلها مستمدة من بيانات مباريات مستوردة.',communitySub:'منشورات يوم المباراة ودردشة مباشرة واستطلاعات الجماهير وتقييمات اللاعبين — سجل الدخول وانضم إلى النقاش.',aboutLead:'كووورة برو مركز كرة قدم عالمي مجاني: نتائج مباشرة ومواعيد ونتائج من 22 بطولة، ومركز متكامل خلف كل مباراة.',aboutDo1:'تابع أي مباراة مباشرة دقيقة بدقيقة — وافتح مركزها الكامل: الأحداث والتشكيلات والإحصائيات والمواجهات المباشرة',aboutDo2:'تابع مباريات ناديك ونتائجه وتشكيلته وانتقالاته',aboutDo3:'أنشئ حساباً مجانياً لتنبيهات الأهداف وموجز مخصّص لفرقك',aboutDo4:'اقرأ تقارير المباريات وانضم لمجتمع الجماهير واحكم على نماذج التوقعات من دقتها المنشورة',aboutData:'من أين تأتي البيانات: تصل النتائج والمواعيد من مصادر عامة مباشرة (منها ESPN) ومصادر مجانية أخرى؛ وتُولّد التقارير من بيانات المباريات المخزنة في المنصة؛ أما التوقعات فهي نماذج إحصائية تُقاس دقتها وتُنشر — معلومة للمعرفة، لا ضمانات.',footer:'كرة القدم بلا حدود.'},
+fr:{matches:'Matchs',leagues:'Compétitions',about:'À propos',eyebrow:'LE CENTRE MONDIAL DU FOOTBALL',headline:'Chaque match.<br><em>Une destination.</em>',intro:'Scores, calendriers et résultats du football mondial.',explore:'Voir les matchs ↓',matchday:'CENTRE DES MATCHS',today:'Matchs et résultats',refresh:'↻ Actualiser',competitions:'COMPÉTITIONS',follow:'Suivez le football partout.',footer:'Le football sans frontières.'},
+es:{matches:'Partidos',leagues:'Competiciones',about:'Acerca de',eyebrow:'EL CENTRO MUNDIAL DEL FÚTBOL',headline:'Cada partido.<br><em>Un destino.</em>',intro:'Marcadores, calendarios y resultados del fútbol mundial.',explore:'Ver partidos ↓',matchday:'CENTRO DE PARTIDOS',today:'Partidos y resultados',refresh:'↻ Actualizar',competitions:'COMPETICIONES',follow:'Sigue el fútbol en todo el mundo.',footer:'Fútbol sin fronteras.'},
+de:{matches:'Spiele',leagues:'Wettbewerbe',about:'Über uns',eyebrow:'DAS GLOBALE FUSSBALLZENTRUM',headline:'Jedes Spiel.<br><em>Ein Ziel.</em>',intro:'Live-Ergebnisse, Spielpläne und Resultate aus aller Welt.',explore:'Spiele entdecken ↓',matchday:'SPIELZENTRUM',today:'Spiele & Ergebnisse',refresh:'↻ Aktualisieren',competitions:'WETTBEWERBE',follow:'Fußball weltweit verfolgen.',footer:'Fußball ohne Grenzen.'},
+it:{matches:'Partite',leagues:'Competizioni',about:'Informazioni',eyebrow:'IL CENTRO MONDIALE DEL CALCIO',headline:'Ogni partita.<br><em>Un’unica destinazione.</em>',intro:'Risultati, calendari e punteggi del calcio mondiale.',explore:'Scopri le partite ↓',matchday:'CENTRO PARTITE',today:'Partite e risultati',refresh:'↻ Aggiorna',competitions:'COMPETIZIONI',follow:'Segui il calcio nel mondo.',footer:'Calcio senza confini.'},
+pt:{matches:'Jogos',leagues:'Competições',about:'Sobre',eyebrow:'O CENTRO GLOBAL DO FUTEBOL',headline:'Cada jogo.<br><em>Um só destino.</em>',intro:'Resultados, calendários e jogos do futebol mundial.',explore:'Ver jogos ↓',matchday:'CENTRO DE JOGOS',today:'Jogos e resultados',refresh:'↻ Atualizar',competitions:'COMPETIÇÕES',follow:'Acompanhe o futebol mundial.',footer:'Futebol sem fronteiras.'},
+tr:{matches:'Maçлар',leagues:'Turnuvalar',about:'Hakkında',eyebrow:'KÜRESEL FUTBOL MERKEZİ',headline:'Her maç.<br><em>Tek adres.</em>',intro:'Dünya futbolundan skorlar, fikstürler ve sonuçlar.',explore:'Maçları keşfet ↓',matchday:'MAÇ MERKEZİ',today:'Maçlar ve sonuçlar',refresh:'↻ Yenile',competitions:'TURNUVALAR',follow:'Futbolu dünyayla takip edin.',footer:'Sınırsız futbol.'},
+ru:{matches:'Матчи',leagues:'Турниры',about:'О проекте',eyebrow:'ГЛОБАЛЬНЫЙ ФУТБОЛЬНЫЙ ЦЕНТР',headline:'Каждый матч.<br><em>В одном месте.</em>',intro:'Счёт, расписание и результаты мирового футбола.',explore:'Смотреть матчи ↓',matchday:'ЦЕНТР МАТЧЕЙ',today:'Матчи и результаты',refresh:'↻ Обновить',competitions:'ТУРНИРЫ',follow:'Следите за футболом по всему миру.',footer:'Футбол без границ.'},
+'zh-Hans':{matches:'比赛',leagues:'赛事',about:'关于',eyebrow:'全球足球中心',headline:'每一场比赛。<br><em>尽在一处。</em>',intro:'全球足球比分、赛程和赛果。',explore:'查看比赛 ↓',matchday:'比赛中心',today:'比赛与结果',refresh:'↻ 刷新',competitions:'赛事',follow:'关注世界各地的足球。',footer:'足球无国界。'},
+'zh-Hant':{matches:'賽事',leagues:'賽事錦標',about:'關於',eyebrow:'全球足球中心',headline:'每一場比賽。<br><em>盡在一處。</em>',intro:'全球足球比分、賽程與賽果。',explore:'查看賽事 ↓',matchday:'比賽中心',today:'賽事與結果',refresh:'↻ 重新整理',competitions:'賽事',follow:'關注世界各地的足球。',footer:'足球無國界。'},
+ja:{matches:'試合',leagues:'大会',about:'概要',eyebrow:'グローバルサッカーセンター',headline:'すべての試合を。<br><em>ここひとつに。</em>',intro:'世界中のサッカーのスコア、日程、結果。',explore:'試合を見る ↓',matchday:'試合センター',today:'試合と結果',refresh:'↻ 更新',competitions:'大会',follow:'世界のサッカーを追いかけよう。',footer:'国境のないサッカー。'},
+ko:{matches:'경기',leagues:'대회',about:'소개',eyebrow:'글로벌 축구 센터',headline:'모든 경기.<br><em>한 곳에서.</em>',intro:'세계 축구 점수, 일정 및 결과.',explore:'경기 보기 ↓',matchday:'매치 센터',today:'경기 및 결과',refresh:'↻ 새로고침',competitions:'대회',follow:'전 세계 축구를 만나보세요.',footer:'국경 없는 축구.'},
+nl:{matches:'Wedstrijden',leagues:'Competities',about:'Over ons',eyebrow:'HET WERELDWIJDE VOETBALCENTRUM',headline:'Elke wedstrijd.<br><em>Eén bestemming.</em>',intro:'Live scores, speelschema’s en uitslagen van over de hele wereld.',explore:'Bekijk wedstrijden ↓',matchday:'WEDSTRIJDENCENTRUM',today:'Wedstrijden en uitslagen',refresh:'↻ Vernieuwen',competitions:'COMPETITIES',follow:'Volg voetbal wereldwijd.',footer:'Voetbal zonder grenzen.'},
+id:{matches:'Pertandingan',leagues:'Kompetisi',about:'Tentang',eyebrow:'PUSAT SEPAK BOLA GLOBAL',headline:'Setiap pertandingan.<br><em>Satu tujuan.</em>',intro:'Skor, jadwal, dan hasil sepak bola dunia.',explore:'Jelajahi pertandingan ↓',matchday:'PUSAT PERTANDINGAN',today:'Pertandingan & hasil',refresh:'↻ Muat ulang',competitions:'KOMPETISI',follow:'Ikuti sepak bola seluruh dunia.',footer:'Sepak bola tanpa batas.'},
+hi:{matches:'मैच',leagues:'प्रतियोगिताएँ',about:'परिचय',eyebrow:'वैश्विक फुटबॉल केंद्र',headline:'हर मैच।<br><em>एक ही जगह।</em>',intro:'दुनिया भर के फुटबॉल स्कोर, कार्यक्रम और परिणाम।',explore:'मैच देखें ↓',matchday:'मैच सेंटर',today:'मैच और परिणाम',refresh:'↻ रीफ़्रेश',competitions:'प्रतियोगिताएँ',follow:'दुनिया भर के फुटबॉल से जुड़े रहें।',footer:'सीमाओं से परे फुटबॉल।'}};
 
-/* Iteration 52 feed vocabulary (en+ar complete; others fall back via t()). */
+
 Object.assign(dict.en,{tabAll:'All',tabLive:'Live',tabToday:'Today',tabUpcoming:'Upcoming',tabResults:'Results',liveNow:'Live now',matchCentreBtn:'Match centre',matchesWord:'matches',sourceWord:'Source',cachedWord:'Cached',loadingMatches:'Loading match data…',unableLoad:'Unable to load matches',timedOut:'Request timed out',showingSaved:'Showing saved matches',minOld:'min old',refreshFailed:'Refresh failed',offlineWord:'Offline',loadMore:'Load more matches',loadingMore:'Loading…',noMatches:'No matches returned by provider.',noMatchesFilter:'No matches in this view yet.',streamInterrupted:'Live update connection interrupted; reconnecting…',stNS:'Not started',stFT:'Full time',stHT:'Half time',st1H:'1st half',st2H:'2nd half',stLIVE:'Live',stPST:'Postponed',stCANC:'Cancelled',stABD:'Abandoned',stAET:'After extra time',stPEN:'Penalties',stET:'Extra time',stBT:'Break time',demoBadge:'DEMO',mdLoading:'Loading match centre and stored head-to-head history…',mdTitle:'MATCH CENTRE',close:'Close',eventsTitle:'Match events',noEvents:'No stored event data for this match.',h2hTitle:'Head-to-head',winsWord:'wins',drawsWord:'draws',h2hSample:'{a} completed results in a sample of {b} stored matches.',noH2H:'No earlier meetings are stored.',assistWord:'Assist',lineupsTitle:'Lineups & formations',formationNA:'Formation not supplied',noPlayers:'No player list supplied',unknownName:'Unknown',noLineups:'No verified lineups imported.',statsTitle:'Team statistics',noStatsSupplied:'No statistics supplied',noTeamStats:'No verified team statistics imported.',shotMapTitle:'Shot map',noShots:'No shot coordinates supplied by the data source.',ratingsTitle:'Player ratings',noRatings:'No verified player ratings imported.',playerFallback:'Player',analyticsTitle:'MATCH ANALYTICS · PERSISTED DATA ONLY',estXg:'est. xG',scoredWord:'scored',modelWord:'model',backtestWord:'backtest MAE',teamMatchesWord:'team-matches',timelineNote:'Timeline: real recorded events only (green goals · yellow/red cards · grey substitutions).',broadcastGuide:'Broadcast guide',commentatorWord:'Commentator',playerProfile:'PLAYER PROFILE',loadingProfile:'Loading player profile…',appsWord:'appearances',startsWord:'starts',goalsWord:'goals',assistsWord:'assists',yellowWord:'yellow',redWord:'red',playerCoverage:'Player data persisted for {a} of {b} finished matches.',notSupplied:'Not supplied by this source',calLoading:'Loading fixtures…',calEmpty:'No fixtures stored in this date range.',calPick:'Choose a date range to browse stored fixtures.',newsUnavailable:'News is unavailable right now.',storiesWord:'stories',notifUnsupported:'This browser does not support notifications.',notifDenied:'Browser notifications were not enabled.',pushSaved:'Push subscription saved. Delivery still requires the server VAPID sender to be configured.',pushEnabledOpen:'Browser alerts enabled while KOOORA PRO is open. Background push needs VAPID sender configuration.',dockMatches:'Matches',dockCalendar:'Calendar',dockExplore:'Explore',dockMine:'My KOOORA',collapseWord:'Collapse league',expandWord:'Expand league',leaguePageWord:'League page'});
 Object.assign(dict.ar,{tabAll:'الكل',tabLive:'مباشر',tabToday:'اليوم',tabUpcoming:'القادم',tabResults:'النتائج',liveNow:'مباشر الآن',matchCentreBtn:'مركز المباراة',matchesWord:'مباراة',sourceWord:'المصدر',cachedWord:'نسخة محفوظة',loadingMatches:'جارٍ تحميل بيانات المباريات…',unableLoad:'تعذر تحميل المباريات',timedOut:'انتهت مهلة الطلب',showingSaved:'عرض المباريات المحفوظة',minOld:'دقيقة',refreshFailed:'فشل التحديث',offlineWord:'غير متصل',loadMore:'تحميل المزيد من المباريات',loadingMore:'جارٍ التحميل…',noMatches:'لا توجد مباريات متاحة من المزود حالياً.',noMatchesFilter:'لا توجد مباريات في هذا العرض بعد.',streamInterrupted:'انقطع اتصال التحديث المباشر؛ إعادة الاتصال…',stNS:'لم تبدأ',stFT:'انتهت',stHT:'بين الشوطين',st1H:'الشوط الأول',st2H:'الشوط الثاني',stLIVE:'مباشر',stPST:'مؤجلة',stCANC:'ملغاة',stABD:'موقوفة',stAET:'بعد الوقت الإضافي',stPEN:'ركلات ترجيح',stET:'وقت إضافي',stBT:'استراحة',demoBadge:'تجريبي',mdLoading:'جارٍ تحميل مركز المباراة وسجل المواجهات المحفوظة…',mdTitle:'مركز المباراة',close:'إغلاق',eventsTitle:'أحداث المباراة',noEvents:'لا توجد أحداث محفوظة لهذه المباراة.',h2hTitle:'المواجهات المباشرة',winsWord:'انتصارات',drawsWord:'تعادلات',h2hSample:'{a} نتيجة مكتملة ضمن عينة من {b} مباراة محفوظة.',noH2H:'لا توجد مواجهات سابقة محفوظة.',assistWord:'صناعة',lineupsTitle:'التشكيلات والخطط',formationNA:'الخطة غير متوفرة',noPlayers:'لا توجد قائمة لاعبين',unknownName:'غير معروف',noLineups:'لا توجد تشكيلات موثقة مستوردة.',statsTitle:'إحصائيات الفريقين',noStatsSupplied:'لا توجد إحصائيات',noTeamStats:'لا توجد إحصائيات موثقة مستوردة.',shotMapTitle:'خريطة التسديدات',noShots:'لا توجد إحداثيات تسديد من مصدر البيانات.',ratingsTitle:'تقييمات اللاعبين',noRatings:'لا توجد تقييمات لاعبين موثقة.',playerFallback:'لاعب',analyticsTitle:'تحليلات المباراة · بيانات محفوظة فقط',estXg:'xG تقديري',scoredWord:'سجل',modelWord:'النموذج',backtestWord:'خطأ الاختبار الرجعي MAE',teamMatchesWord:'مباراة-فريق',timelineNote:'الخط الزمني: أحداث حقيقية مسجلة فقط (أخضر أهداف · أصفر/أحمر بطاقات · رمادي تبديلات).',broadcastGuide:'دليل البث',commentatorWord:'المعلق',playerProfile:'ملف اللاعب',loadingProfile:'جارٍ تحميل ملف اللاعب…',appsWord:'مشاركة',startsWord:'أساسي',goalsWord:'أهداف',assistsWord:'صناعة',yellowWord:'إنذار',redWord:'طرد',playerCoverage:'بيانات اللاعب محفوظة لـ{a} من أصل {b} مباراة منتهية.',notSupplied:'غير متوفر من هذا المصدر',calLoading:'جارٍ تحميل المباريات…',calEmpty:'لا توجد مباريات محفوظة في هذا النطاق.',calPick:'اختر نطاق تاريخ لتصفح المباريات المحفوظة.',newsUnavailable:'الأخبار غير متاحة حالياً.',storiesWord:'خبرًا',notifUnsupported:'هذا المتصفح لا يدعم الإشعارات.',notifDenied:'لم يتم تفعيل إشعارات المتصفح.',pushSaved:'تم حفظ اشتراك الإشعارات — يتطلب الإرسال الخلفي إعداد مرسل VAPID على الخادم.',pushEnabledOpen:'تم تفعيل تنبيهات المتصفح أثناء فتح كووورة برو. الإشعارات الخلفية تتطلب إعداد VAPID.',dockMatches:'المباريات',dockCalendar:'التقويم',dockExplore:'استكشف',dockMine:'حسابي',collapseWord:'طي البطولة',expandWord:'توسيع البطولة',leaguePageWord:'صفحة البطولة'});
 Object.assign(dict.en,{tabYesterday:'Yesterday',tabTomorrow:'Tomorrow',feedSearchPh:'Search teams…',feedAllLeagues:'All leagues',feedAllCountries:'All countries',feedClear:'Clear filters'});
 Object.assign(dict.ar,{tabYesterday:'أمس',tabTomorrow:'غداً',feedSearchPh:'ابحث عن فريق…',feedAllLeagues:'كل البطولات',feedAllCountries:'كل الدول',feedClear:'مسح المرشحات'});
-/* Phase 6: freshness, error/retry and Elo vocabulary (en+ar complete). */
+
 Object.assign(dict.en,{updatedWord:'Last updated',staleWord:'Stale — refreshing in the background',retryWord:'Retry',loadErrorWord:'Something went wrong while loading this section.',statsLoading:'Loading stored statistics…',newsLoading:'Loading news…',calError:'Could not load fixtures for this range.',generatedWord:'Generated',eloTitle:'Team Elo ratings & model comparison',eloNote:'Elo ratings are computed locally from stored completed results only — no external rating feed is used. The comparison scores every model on exactly the same walk-forward test matches, so the numbers are directly comparable.',eloLoadBtn:'Load Elo ratings & compare models',eloIdle:'Press the button to compute ratings from stored history.',eloLoading:'Computing Elo ratings from stored results…',eloEmpty:'Not enough stored completed results for Elo ratings yet.',eloAsOf:'Ratings as of',eloTeamsWord:'teams',compareTitle:'Model comparison — same test matches',accuracyWord:'Accuracy',brierWord:'Brier',logLossWord:'Log loss',testMatchesWord:'Test matches',eloError:'Elo ratings are unavailable right now.',hubError:'Could not load this club page.',teamWord:'Team',ratingWord:'Elo rating'});
 Object.assign(dict.ar,{updatedWord:'آخر تحديث',staleWord:'بيانات قديمة — جارٍ التحديث في الخلفية',retryWord:'إعادة المحاولة',loadErrorWord:'حدث خطأ أثناء تحميل هذا القسم.',statsLoading:'جارٍ تحميل الإحصائيات المحفوظة…',newsLoading:'جارٍ تحميل الأخبار…',calError:'تعذر تحميل مباريات هذا النطاق.',generatedWord:'أُنشئت',eloTitle:'تصنيف Elo للفرق ومقارنة النماذج',eloNote:'يُحسب تصنيف Elo محلياً من النتائج المكتملة المحفوظة فقط — لا يُستخدم أي مصدر تصنيف خارجي. وتُقيَّم كل النماذج على نفس مباريات الاختبار المتسلسلة زمنياً، لذا الأرقام قابلة للمقارنة مباشرة.',eloLoadBtn:'عرض تصنيف Elo ومقارنة النماذج',eloIdle:'اضغط الزر لحساب التصنيف من السجل المحفوظ.',eloLoading:'جارٍ حساب تصنيف Elo من النتائج المحفوظة…',eloEmpty:'لا توجد نتائج مكتملة محفوظة كافية لحساب تصنيف Elo بعد.',eloAsOf:'التصنيف حتى',eloTeamsWord:'فريقاً',compareTitle:'مقارنة النماذج — نفس مباريات الاختبار',accuracyWord:'الدقة',brierWord:'برير',logLossWord:'خسارة لوغاريتمية',testMatchesWord:'مباريات الاختبار',eloError:'تصنيف Elo غير متاح حالياً.',hubError:'تعذر تحميل صفحة هذا النادي.',teamWord:'الفريق',ratingWord:'تصنيف Elo'});
-/* Iteration 52: last payloads stay in memory so a language switch re-renders instantly. */
+/* Last payloads stay in memory so a language switch re-renders instantly. */
 let currentLang='en',feedData=null,lastCalendarData=null,lastNewsData=null;
 let feedFilter='all',feedPage=1,feedMoreBusy=false;
 let feedLeague='',feedCountry='',feedQuery='';const feedDayCache={};
@@ -51,18 +51,13 @@ function matchSort(a,b){const la=isLiveMatch(a)?0:1,lb=isLiveMatch(b)?0:1;if(la!
 function dayOffsetStr(todayStr,delta){const d=new Date(todayStr+'T12:00:00');if(isNaN(d))return todayStr;d.setDate(d.getDate()+delta);return localDayStr(d);}
 const DAY_FILTERS={yesterday:-1,today:0,tomorrow:1};
 function filterMatches(items,filter,todayStr){if(filter==='live')return items.filter(isLiveMatch);if(filter==='results')return items.filter(isFinishedMatch);if(filter==='today')return items.filter(m=>localDayStr(m.kickoff)===todayStr);if(filter==='yesterday'||filter==='tomorrow'){const target=dayOffsetStr(todayStr,DAY_FILTERS[filter]);return items.filter(m=>localDayStr(m.kickoff)===target);}if(filter==='upcoming')return items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m));return items.slice();}
-/* Stage 4: day tabs read the full stored day via /api/matches?from&to. */
+/* Day tabs read the full stored day via /api/matches?from&to. */
 async function ensureDayFeed(dateStr){if(feedDayCache[dateStr]!==undefined)return;feedDayCache[dateStr]='loading';const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);try{const r=await fetch(`/api/matches?from=${dateStr}&to=${dateStr}&limit=250`,{cache:'no-store',signal:controller.signal});const d=await r.json();if(!r.ok)throw Error(d.error||'API '+r.status);feedDayCache[dateStr]=Array.isArray(d.items)?d.items:[];}catch(_){feedDayCache[dateStr]='error';}finally{clearTimeout(timer);}if(feedData)renderFeed();}
-/* The retry registry must be declared BEFORE its first assignment below:
-   assigning to a const in its temporal dead zone throws a ReferenceError
-   that aborts the whole script evaluation (this exact bug froze the site
-   for every visitor after redesign Stage 4 — see
-   tests/unit/test_frontend_performance.py::test_retry_registry_declared_before_use). */
+/* retryActions must be declared BEFORE its first assignment (TDZ freeze) —
+   see tests/unit/test_frontend_performance.py::test_retry_registry_declared_before_use. */
 const retryActions={};
 retryActions.dayFeed=()=>{if(DAY_FILTERS[feedFilter]===undefined)return;delete feedDayCache[dayOffsetStr(localDayStr(new Date()),DAY_FILTERS[feedFilter])];renderFeed();};
-/* Boot diet: a dataset shared by a home block and its section view is
-   fetched at most once per page load; a failure evicts itself so the
-   existing retry actions can refetch. */
+/* Boot diet: shared datasets are fetched at most once per page load. */
 const sharedCache={};
 function fetchShared(key,url){
  if(sharedCache[key])return sharedCache[key];
@@ -98,7 +93,7 @@ const GROUP_CHUNK=3;
 let renderedGroups=[],renderedGroupCount=0,groupObserver=null;
 function groupHtml(g,locale){const collapsed=collapsedLeagues.has(g.key);const slug=leagueSlugFor(g.items[0]&&g.items[0].league);return `<section class="league-group${collapsed?' is-collapsed':''}" data-group="${esc(g.key)}"><header class="league-head"><button class="league-toggle" data-collapse="${esc(g.key)}" aria-expanded="${collapsed?'false':'true'}" aria-label="${esc(collapsed?t('expandWord'):t('collapseWord'))}"><span class="league-name">${esc(leagueName(g.items[0]))}</span>${g.live?'<span class="live-dot" aria-hidden="true"></span>':''}<span class="league-count">${g.items.length}</span><span class="league-chev" aria-hidden="true">${collapsed?'▸':'▾'}</span></button><a class="league-link" href="/league/${esc(slug)}" aria-label="${esc(t('leaguePageWord'))}">↗</a></header><div class="league-rows">${g.items.map(m=>rowHtml(m,locale)).join('')}</div></section>`;}
 function renderLeagueList(groups){const el=document.querySelector('#league-list');if(!el)return;const byCountry=new Map();for(const g of groups){const c=(g.items[0]&&g.items[0].country)||'';if(!byCountry.has(c))byCountry.set(c,[]);byCountry.get(c).push(g);}el.innerHTML=[...byCountry.entries()].map(([country,gs])=>`<div class="lg-group">${country?`<h3 class="lg-country">${esc(currentLang==='ar'?(COUNTRY_AR[country]||country):country)}</h3>`:''}<ul class="league-list">${gs.map(g=>{const m=g.items[0];const slug=leagueSlugFor(m.league);return `<li class="lg-item"><button type="button" class="lg-open" data-league-open="${esc(g.key)}"><strong>${esc(leagueName(m))}</strong><span>${g.items.length} ${esc(t('matchesWord'))}</span></button><a class="lg-seo" href="/league/${esc(slug)}" aria-label="${esc(t('leaguePageWord'))}">↗</a></li>`;}).join('')}</ul></div>`).join('');}
-/* Stage 5: league view = lazy module views/league.js. */
+
 let leagueModuleRequested=false,lastLeagueKey='';
 function openLeagueView(key){lastLeagueKey=key;const section=document.querySelector('#league'),root=document.querySelector('#league-root');if(!section||!root)return;section.hidden=false;root.innerHTML=linesSkeletonHtml(3);section.scrollIntoView({behavior:'smooth',block:'start'});const view=window.KoooraLeague;if(view){view.open(key);return;}if(leagueModuleRequested)return;leagueModuleRequested=true;const script=document.createElement('script');script.src='/views/league.js';script.onload=()=>{if(window.KoooraLeague)window.KoooraLeague.open(key);};script.onerror=()=>{leagueModuleRequested=false;root.innerHTML=errorStateHtml('','league');};document.head.appendChild(script);}
 document.addEventListener('click',event=>{const b=event.target.closest('[data-league-open]');if(b)openLeagueView(b.dataset.leagueOpen);});
@@ -112,7 +107,7 @@ function observeSentinel(){const s=document.querySelector('#feed-sentinel');if(!
 function updateMoreButton(){const btn=document.querySelector('#feed-more');if(!btn||!feedData)return;const total=feedData.pagination&&feedData.pagination.total;const loaded=(feedData.items||[]).length;btn.hidden=!(total&&loaded<total)||feedMoreBusy||DAY_FILTERS[feedFilter]!==undefined;btn.textContent=feedMoreBusy?t('loadingMore'):t('loadMore');}
 async function loadMoreMatches(){if(feedMoreBusy||!feedData)return;const total=feedData.pagination&&feedData.pagination.total;if(!total||feedData.items.length>=total)return;feedMoreBusy=true;updateMoreButton();try{const next=feedPage+1;const r=await fetch(`/api/matches?limit=${FEED_PAGE_SIZE}&page=${next}`,{cache:'no-store'});if(!r.ok)throw Error('API '+r.status);const data=await r.json();const seen=new Set(feedData.items.map(m=>m.id));for(const m of data.items||[])if(!seen.has(m.id)){feedData.items.push(m);seen.add(m.id);}feedData.pagination=data.pagination;feedPage=next;feedMoreBusy=false;renderFeed();}catch(_){feedMoreBusy=false;updateMoreButton();}}
 function feedSetData(data){feedData=data;renderFeed();renderHome();}
-/* Stage 3: home view = lazy module views/home.js. */
+
 function renderHome(){
  const view=window.KoooraHome;
  if(view){view.refresh();return;}
@@ -123,7 +118,7 @@ function renderHome(){
  document.head.appendChild(script);
 }
 function feedSkeletonHtml(){return '<div class="skeleton-groups" aria-hidden="true">'+('<section class="league-group skeleton-group"><div class="skel-line w40"></div><div class="skel-line w80"></div><div class="skel-line w60"></div></section>').repeat(3)+'</div>';}
-/* Phase 6: shared freshness + error/skeleton helpers. */
+
 function freshnessHtml(data){if(!data||(data.updated_at==null&&!data.stale))return '';const when=data.updated_at?new Date(data.updated_at*1000).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'}):'';const stale=!!data.stale;return `<span class="freshness${stale?' is-stale':''}" role="status">${stale?'⚠ ':''}${esc(t('updatedWord'))}${when?' · '+esc(when):''}${stale?' · '+esc(t('staleWord')):''}</span>`;}
 function errorStateHtml(message,retryKey){return `<div class="error-state" role="alert"><p>${esc(t('loadErrorWord'))}${message?` <small>${esc(message)}</small>`:''}</p>${retryKey?`<button type="button" class="retry-btn" data-retry="${esc(retryKey)}">${esc(t('retryWord'))}</button>`:''}</div>`;}
 function linesSkeletonHtml(n){return '<div class="skeleton-lines" aria-hidden="true">'+('<div class="skel-line w80"></div><div class="skel-line w60"></div><div class="skel-line w40"></div>').repeat(n||1)+'</div>';}
@@ -191,7 +186,7 @@ window.addEventListener('storage',event=>{if(event.key==='kooora-data-saver')sch
 const matchDetail=document.querySelector('#match-detail');
 let lastMatchId='';
 retryActions.match=()=>{if(lastMatchId)openMatchDetail(lastMatchId);};
-/* Stage 4: match centre = lazy module views/match.js. */
+
 let matchModuleRequested=false;
 function openMatchDetail(id){lastMatchId=id;matchDetail.hidden=false;matchDetail.innerHTML=`<p class="state">${esc(t('mdLoading'))}</p>`+linesSkeletonHtml(2);const view=window.KoooraMatch;if(view){view.open(id);return;}if(matchModuleRequested)return;matchModuleRequested=true;const script=document.createElement('script');script.src='/views/match.js';script.onload=()=>{if(window.KoooraMatch)window.KoooraMatch.open(id);};script.onerror=()=>{matchModuleRequested=false;matchDetail.innerHTML=errorStateHtml('','match');};document.head.appendChild(script);}
 document.querySelector('#cards').addEventListener('click',event=>{const button=event.target.closest('[data-match-id]');if(!button)return;openMatchDetail(button.dataset.matchId);});
@@ -201,16 +196,14 @@ const localToday=new Date(),localDate=new Date(localToday.getTime()-localToday.g
 calendarForm.addEventListener('submit',async event=>{event.preventDefault();const target=document.querySelector('#calendar-results');target.innerHTML=`<p class="state">${esc(t('calLoading'))}</p>`+linesSkeletonHtml(1);try{const query=new URLSearchParams({from:calendarFrom.value,to:calendarTo.value});const data=await(await fetch('/api/calendar?'+query)).json();if(data.error)throw Error(data.error);lastCalendarData=data;renderCalendar(data);}catch(error){target.innerHTML=errorStateHtml(t('calError')+' '+error.message,'calendar');}});
 retryActions.calendar=()=>calendarForm.requestSubmit();
 function renderCalendar(data){const target=document.querySelector('#calendar-results');if(!target)return;const days=Array.isArray(data.days)?data.days:[];const total=days.reduce((n,d)=>n+((d.matches||[]).length),0);if(!total){target.innerHTML=`<p>${esc(t('calEmpty'))}</p>`;return;}target.innerHTML=days.map(d=>`<h3 class="cal-day">${esc(new Date(d.date+'T12:00:00').toLocaleDateString(document.documentElement.lang,{dateStyle:'full'}))}</h3>${(d.matches||[]).map(m=>`<article class="card compact"><div><strong>${esc(teamName(m.home))}</strong> vs <strong>${esc(teamName(m.away))}</strong><p>${esc(leagueName(m))} · ${new Date(m.kickoff).toLocaleString(document.documentElement.lang)}</p></div><span class="status ${statusClass(m)}">${esc(label(m.status))}</span></article>`).join('')}`).join('');}
-// Server-Sent Events push updates (browser auto-reconnects).
 if('EventSource' in window){const stream=new EventSource('/api/stream');stream.addEventListener('matches',e=>{try{feedSetData(JSON.parse(e.data));}catch(_){}});stream.onerror=()=>{document.querySelector('#state').textContent=t('streamInterrupted');};}
 
 
-// Fan accounts/follows/notifications: persisted API records.
 let fanToken=localStorage.getItem('kooora-fan-token')||sessionStorage.getItem('kooora-fan-token')||'';
 const fanAuth=document.querySelector('#fan-auth'),fanWorkspace=document.querySelector('#fan-workspace');
 async function fanFetch(path,opts={}){return fetch(path,{...opts,headers:{'Content-Type':'application/json','Authorization':'Bearer '+fanToken,...opts.headers}});}
 function fanMessage(message){document.querySelector('#fan-state').textContent=message;}
-/* Stage 7: fan account = lazy module views/account.js; loadFanWorkspace is its bridge. */
+
 let accountModuleRequested=false,fanObserverStarted=false;
 function loadAccountModule(){
  if(window.KoooraAccount){window.KoooraAccount.mount();return;}
@@ -240,7 +233,6 @@ document.querySelector('#read-all-notifications').addEventListener('click',async
 document.querySelector('#fan-logout').addEventListener('click',async()=>{await fanFetch('/api/auth/logout',{method:'POST',body:'{}'});fanToken='';sessionStorage.removeItem('kooora-fan-token');localStorage.removeItem('kooora-fan-token');fanWorkspace.hidden=true;fanAuth.hidden=false;});
 loadFanWorkspace();
 
-// Browser alerts opt-in; Web Push once VAPID is configured.
 let knownFanNotificationIds=new Set();let fanNotificationsPrimed=false;
 async function pollFanNotifications(){
  if(!fanToken||document.hidden)return;
@@ -287,7 +279,6 @@ document.querySelector('#enable-browser-notifications').addEventListener('click'
 let lastFanNotificationPoll=0;
 setInterval(()=>{const interval=localStorage.getItem('kooora-data-saver')==='1'?120000:30000;const now=Date.now();if(now-lastFanNotificationPoll>=interval){lastFanNotificationPoll=now;pollFanNotifications();}},10000);
 
-// Catalogue/statistics: stored records only.
 const directoryResults=document.querySelector('#directory-results');
 async function searchDirectory(){if(!directoryResults)return;directoryResults.textContent='Loading catalogue…';const type=document.querySelector('#directory-type').value,query=document.querySelector('#directory-query').value.trim();try{const response=await fetch(`/api/catalog/${type}?q=${encodeURIComponent(query)}&limit=50`);const data=await response.json();if(!response.ok)throw Error(data.error||'Catalogue request failed');directoryResults.innerHTML=data.items.length?data.items.map(item=>`<button class="directory-card" type="button" data-profile-type="${type}" data-profile-id="${esc(item.id)}"><strong>${esc(type==='teams'?teamName(item.name):type==='leagues'?leagueName({league:item.name}):item.name)}</strong><small>${esc(item.country||item.kind||'Stored catalogue')}</small></button>`).join(''):'No matching imported catalogue records.';}catch(error){directoryResults.textContent=error.message;}}
 document.querySelector('#directory-search')?.addEventListener('click',searchDirectory);
@@ -297,7 +288,7 @@ directoryResults?.addEventListener('click',async event=>{const card=event.target
 document.querySelector('#profile-detail')?.addEventListener('click',event=>{if(event.target.id==='profile-close')event.currentTarget.hidden=true;});
 async function loadMatchAnalytics(id){const box=document.querySelector('#match-analytics');if(!box)return;try{const r=await fetch('/api/analytics/match?match='+encodeURIComponent(id));if(!r.ok){box.hidden=true;box.innerHTML='';return;}const d=await r.json();box.innerHTML=`<div class="match-detail-head"><div><div class="eyebrow">${t('analyticsTitle')}</div><h3>${esc(teamName(d.home))} vs ${esc(teamName(d.away))}</h3></div><button type="button" id="analytics-close">${t('close')}</button></div>${d.xg&&d.xg.home&&d.xg.away?`<p><b>${esc(teamName(d.home))}</b> ${t('estXg')} <b>${esc(d.xg.home.estimate)}</b> (${t('scoredWord')} ${esc(d.xg.home.goals??'–')}) · <b>${esc(teamName(d.away))}</b> ${t('estXg')} <b>${esc(d.xg.away.estimate)}</b> (${t('scoredWord')} ${esc(d.xg.away.goals??'–')})<br><small>${esc(d.xg.label)} · ${t('modelWord')} ${esc(d.xg.model)} · ${t('backtestWord')} ${esc(d.xg.fit?.mae)} on ${esc(d.xg.fit?.team_matches)} ${t('teamMatchesWord')} — docs/XG_MODEL.md</small></p>`:''}${(d.comparison||[]).map(row=>{const t=(row.home||0)+(row.away||0)||1;return `<div class="cmp-row"><div class="cmp-bar home"><span style="width:${Math.round((row.home||0)/t*100)}%"></span></div><div class="cmp-label"><b>${esc(row.home??'–')}</b> ${esc(row.label)} <b>${esc(row.away??'–')}</b></div><div class="cmp-bar away"><span style="width:${Math.round((row.away||0)/t*100)}%"></span></div></div>`;}).join('')}${(d.timeline||[]).length?`<div class="tl-wrap"><div class="tl-strip">${d.timeline.map(e=>{const cls=e.type==='goal'||e.type==='penalty_goal'?'tl-goal':e.type==='yellow_card'?'tl-yellow':e.type==='red_card'?'tl-red':e.type==='substitution'?'tl-sub':'tl-other';const left=e.minute==null?1:Math.min(98,Math.max(1,e.minute/90*100));return `<span class="tl-dot ${cls}" style="left:${left}%" title="${esc(e.minute??'–')}′ ${esc(e.type)} — ${esc(e.player||'')} (${esc(e.team||'')})"></span>`;}).join('')}</div><small>${t('timelineNote')} ${esc(d.unavailable?.shot_map||'')} ${esc(d.unavailable?.momentum||'')}</small></div>`:''}`;box.hidden=false;document.querySelector('#analytics-close')?.addEventListener('click',()=>{box.hidden=true;box.innerHTML='';});try{const br=await fetch('/api/broadcast/match?match='+encodeURIComponent(id)+'&region=MENA');if(br.ok){const bd=await br.json();if(bd.channels?.length||bd.commentator){const line=document.createElement('p');line.innerHTML=`<small>${t('broadcastGuide')} (${esc(bd.region)}): <b>${esc((bd.channels||[]).join(', ')||'—')}</b>${bd.commentator?` · ${t('commentatorWord')}: <b>${esc(bd.commentator)}</b>`:''} · ${esc(bd.guide?.note||'')}</small>`;box.appendChild(line);}}}catch(error){/* guide is additive */}}catch(error){box.hidden=true;}}
 document.addEventListener('click',event=>{if(event.target&&event.target.id==='match-detail-close'){const b=document.querySelector('#match-analytics');if(b){b.hidden=true;b.innerHTML='';}}});
-/* Stage 5: player profile = lazy module views/player.js. */
+
 let playerModuleRequested=false;
 function loadPlayerProfile(name,team){const box=document.querySelector('#profile-detail');if(!box)return;box.hidden=false;box.innerHTML=tr('loadingProfile');box.scrollIntoView({behavior:'smooth',block:'nearest'});const view=window.KoooraPlayer;if(view){view.open(name,team);return;}if(playerModuleRequested)return;playerModuleRequested=true;const script=document.createElement('script');script.src='/views/player.js';script.onload=()=>{if(window.KoooraPlayer)window.KoooraPlayer.open(name,team);};script.onerror=()=>{playerModuleRequested=false;box.textContent='Profile unavailable';};document.head.appendChild(script);}
 document.addEventListener('click',event=>{const button=event.target.closest('[data-player-link]');if(!button)return;loadPlayerProfile(button.dataset.player||'',button.dataset.team||'');});
@@ -307,15 +298,14 @@ async function loadBroadcastGuide(){const box=document.querySelector('#broadcast
 retryActions.broadcast=()=>loadBroadcastGuide();
 async function loadRatingsPanels(){try{const [seasonResponse,totwResponse]=await Promise.all([fetch('/api/ratings/season?limit=10'),fetch('/api/ratings/team-of-the-week')]);const [season,totw]=await Promise.all([seasonResponse.json(),totwResponse.json()]);const ratedBox=document.querySelector('#rated-results');if(ratedBox){ratedBox.dataset.loaded='1';ratedBox.innerHTML=(season.items||[]).length?`<small>Average of match ratings · appearances shown · model v${esc(season.methodology_version||'1.0')}</small>${season.items.map(x=>`<div class="scorer-row"><span><button type="button" class="player-link" data-player-link data-player="${esc(x.player)}" data-team="${esc(x.team||'')}">${esc(x.player)}</button> <small>${esc(teamName(x.team||''))} · ${esc(x.appearances)} ${t('appsWord')}</small></span><b>${esc(x.average_rating)}</b></div>`).join('')}`:'No ratings computed yet.';}const totwBox=document.querySelector('#totw-results');if(totwBox){totwBox.dataset.loaded='1';totwBox.innerHTML=(totw.players||[]).length?`<small>${esc(totw.window?.from||'')} → ${esc(totw.window?.to||'')} · best single-match rating</small>${totw.players.map(x=>`<div class="scorer-row"><span><button type="button" class="player-link" data-player-link data-player="${esc(x.player)}" data-team="${esc(x.team||'')}">${esc(x.player)}</button> <small>${esc(x.position_group)} · ${esc(teamName(x.team||''))}</small></span><b>${esc(x.rating)}</b></div>`).join('')}`:'No team of the week yet.';}}catch(error){const errHtml=errorStateHtml(error.message,'ratings');const rb=document.querySelector('#rated-results');if(rb&&!rb.dataset.loaded)rb.innerHTML=errHtml;const tb=document.querySelector('#totw-results');if(tb&&!tb.dataset.loaded)tb.innerHTML=errHtml;}}
 retryActions.ratings=()=>loadRatingsPanels();
-/* Stage 6: transfers + stats extras = lazy modules (views/). */
+
 let transfersRequested=false,statsExtrasRequested=false;
 function loadTransfersView(){const v=window.KoooraTransfers;if(v){v.mount();return;}if(transfersRequested)return;transfersRequested=true;const s=document.createElement('script');s.src='/views/transfers.js';s.onload=()=>{if(window.KoooraTransfers)window.KoooraTransfers.mount();};s.onerror=()=>{transfersRequested=false;const r=document.querySelector('#transfers-root');if(r)r.innerHTML=errorStateHtml('','transfers');};document.head.appendChild(s);}
 retryActions.transfers=()=>{if(window.KoooraTransfers)window.KoooraTransfers.mount(true);else{transfersRequested=false;loadTransfersView();}};
 function loadStatsExtras(){const v=window.KoooraStats;if(v){v.mount();return;}if(statsExtrasRequested)return;statsExtrasRequested=true;const s=document.createElement('script');s.src='/views/stats.js';s.onload=()=>{if(window.KoooraStats)window.KoooraStats.mount();};s.onerror=()=>{statsExtrasRequested=false;};document.head.appendChild(s);}
 const transfersSectionEl=document.querySelector('#transfers');
 if(transfersSectionEl){if('IntersectionObserver' in window){const tio=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){tio.disconnect();loadTransfersView();}},{rootMargin:'240px'});tio.observe(transfersSectionEl);}else loadTransfersView();}
-/* Boot diet: below-the-fold sections load when they first approach the
-   viewport (the transfers/account pattern), not during boot. */
+/* Boot diet: below-the-fold sections load on first approach, not at boot. */
 function lazySection(el,fn){if(!el||!('IntersectionObserver' in window)){fn();return;}const o=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){o.disconnect();fn();}},{rootMargin:'240px'});o.observe(el);}
 let directoryRequested=false;
 function loadDirectorySection(){
@@ -325,7 +315,6 @@ function loadDirectorySection(){
 lazySection(document.querySelector('#directory'),loadDirectorySection);
 
 
-// Scouting: canonical identities + supplied statistics only.
 const scoutPlayers=document.querySelector('#scout-player-results');
 async function searchScoutPlayers(){
  if(!scoutPlayers)return;
@@ -370,10 +359,10 @@ document.querySelector('#scout-team-load')?.addEventListener('click',async()=>{
 });
 retryActions.squad=()=>document.querySelector('#scout-team-load')?.click();
 
-// League news (Iteration 49).
 const newsList=document.querySelector('#news-list'),newsState=document.querySelector('#news-state');
-/* Stage 6: news view = lazy module views/news.js; renderNews is its bridge. */
+
 let newsModuleRequested=false;
+const NEWS_SKEL='<div class="skeleton-groups" aria-hidden="true">'+('<article class="news-card"><div class="news-body"><div class="skel-line w40"></div><div class="skel-line w80"></div><div class="skel-line w60"></div></div></article>').repeat(3)+'</div>';
 function renderNews(data){
  if(!newsList)return;lastNewsData=data;const items=Array.isArray(data.items)?data.items:[];
  if(!items.length){newsState.textContent=data.note||t('newsUnavailable');newsList.innerHTML='';return;}
@@ -381,7 +370,7 @@ function renderNews(data){
  const view=window.KoooraNews;
  if(view){view.render(data);return;}
  if(newsModuleRequested)return;newsModuleRequested=true;
- newsList.innerHTML='<div class="skeleton-groups" aria-hidden="true">'+('<article class="news-card"><div class="news-body"><div class="skel-line w40"></div><div class="skel-line w80"></div><div class="skel-line w60"></div></div></article>').repeat(3)+'</div>';
+ newsList.innerHTML=NEWS_SKEL;
  const script=document.createElement('script');script.src='/views/news.js';
  script.onload=()=>{if(window.KoooraNews&&lastNewsData)window.KoooraNews.render(lastNewsData);};
  script.onerror=()=>{newsModuleRequested=false;newsList.innerHTML=errorStateHtml(t('newsUnavailable'),'news');};
@@ -389,7 +378,7 @@ function renderNews(data){
 }
 async function loadNews(){
  if(!newsList)return;
- if(!lastNewsData){newsState.textContent=t('newsLoading');newsList.innerHTML='<div class="skeleton-groups" aria-hidden="true">'+('<article class="news-card"><div class="news-body"><div class="skel-line w40"></div><div class="skel-line w80"></div><div class="skel-line w60"></div></div></article>').repeat(3)+'</div>';}
+ if(!lastNewsData){newsState.textContent=t('newsLoading');newsList.innerHTML=NEWS_SKEL;}
  try{
   const data=await fetchShared('news','/api/news?limit=12');
   renderNews(data);
@@ -398,7 +387,6 @@ async function loadNews(){
 retryActions.news=()=>loadNews();
 loadNews();
 
-// Historical probability tools.
 const predictionResult=document.querySelector('#prediction-result');
 document.querySelector('#prediction-run')?.addEventListener('click',async()=>{
  const fixture=document.querySelector('#prediction-fixture').value.trim();
@@ -434,7 +422,7 @@ document.querySelector('#prediction-evaluate')?.addEventListener('click',async()
 });
 retryActions.eval=()=>document.querySelector('#prediction-evaluate')?.click();
 
-/* Phase 6: Elo top teams + model comparison. */
+
 function eloTeamLabel(teamId){const raw=String(teamId||'');const base=raw.startsWith('team:')?raw.slice(5):raw;return base.replace(/[-_]+/g,' ').replace(/(^|\s)\S/g,c=>c.toUpperCase());}
 async function loadEloPanel(){
  const target=document.querySelector('#elo-result');if(!target)return;
@@ -455,7 +443,6 @@ async function loadEloPanel(){
 retryActions.elo=()=>loadEloPanel();
 document.querySelector('#elo-load')?.addEventListener('click',loadEloPanel);
 
-// Match chat: authenticated fetch streaming.
 let communityChatAbort=null,communityChatMatch='';
 async function communityStartChat(matchId){
  if(!fanToken){communityMessage('Sign in to join match chat.');return;}
@@ -488,12 +475,10 @@ document.querySelector('#community-feed').addEventListener('click',async event=>
  const reason=window.prompt('Report reason: spam, harassment, hate, impersonation, misinformation, other','spam');if(!reason)return;
  try{const r=await fanFetch('/api/community/reports',{method:'POST',body:JSON.stringify({target_type:'post',target_id:report.dataset.communityReport,reason,details:''})});const d=await r.json();if(!r.ok)throw Error(d.error||'Report failed');communityMessage('Report sent to moderators.');}catch(e){communityMessage(e.message);}
 });
-// Periodic fixture refresh; provider data is cached server-side.
 let lastFixtureRefresh=0;
 setInterval(()=>{const interval=localStorage.getItem('kooora-data-saver')==='1'?120000:30000;const now=Date.now();if(!document.hidden&&now-lastFixtureRefresh>=interval){lastFixtureRefresh=now;load();}},10000);
 
 
-// Community: public reading, authenticated participation.
 const communityState=document.querySelector('#community-state');
 function communityMessage(text){communityState.textContent=text||'';}
 async function communityLoadPosts(matchId=''){
@@ -507,8 +492,7 @@ async function communityLoadPolls(){
  const response=await fetch('/api/community/polls');const data=await response.json();const root=document.querySelector('#community-polls');
  root.innerHTML=data.items?.length?data.items.map(p=>`<article class="community-card"><div class="community-meta"><strong>@${esc(p.username)}</strong><span>${p.total_votes} votes</span>${p.match_id?`<span>Match ${esc(p.match_id)}</span>`:''}</div><h4>${esc(p.question)}</h4>${p.options.map((option,index)=>`<button class="community-option" type="button" data-poll="${esc(p.id)}" data-option="${index}" >${esc(option)} · ${p.counts[index]} votes</button><div class="community-bar"><span style="width:${p.total_votes?Math.round(p.counts[index]/p.total_votes*100):0}%"></span></div>`).join('')}${p.my_vote!==null?'<small>Your vote is recorded. One vote per account; you can change it.</small>':''}</article>`).join(''):'<p class="fan-note">No polls yet. Create the first fan poll.</p>';
 }
-/* Boot diet: community posts/polls load on first approach (lazySection);
-   the unfiltered posts payload is shared with the home buzz block. */
+/* Boot diet: community loads on first approach; posts payload shared with home buzz. */
 let communityRequested=false;
 function loadCommunitySection(){
  if(communityRequested)return;communityRequested=true;
@@ -562,7 +546,6 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
 });
 
 
-// Iteration 32: installable app shell + resilient preferences.
 (()=>{
  const $=id=>document.getElementById(id);
  const settings=$('app-settings'),toggle=$('app-settings-toggle'),install=$('install-app');
@@ -589,8 +572,6 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
   document.body.classList.toggle('is-offline',!online);
  }
  window.addEventListener('online',connection);window.addEventListener('offline',connection);connection();
- // Phase 8: install offer only after real engagement (return visit or a
- // follow); dismissal starts a 14-day cooldown. iOS gets a manual sheet.
  const INSTALL_COOLDOWN_MS=14*24*60*60*1000;
  let visitCount=1;
  try{visitCount=Number(localStorage.getItem('kooora-visit-count')||'0')+1;localStorage.setItem('kooora-visit-count',String(visitCount));}catch(_){}
@@ -658,7 +639,6 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
   installPrompt=null;if(install)install.hidden=true;
   const banner=document.getElementById('install-banner');if(banner)banner.hidden=true;
  });
- // Following a team/competition is the strongest engagement signal.
  for(const formId of ['favorite-form','favorite-league-form']){
   document.getElementById(formId)?.addEventListener('submit',()=>{installEngaged=true;maybeOfferInstall();});
  }
@@ -666,15 +646,13 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
  if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js',{scope:'/'}).catch(()=>{}));
  }
- // Account token persists; server expiry is authoritative.
  const fanTokenNow=localStorage.getItem('kooora-fan-token');
  if(fanTokenNow&&!sessionStorage.getItem('kooora-fan-token'))sessionStorage.setItem('kooora-fan-token',fanTokenNow);
- // Iteration 53: club hub opens on team-name click (capture phase).
  const hubSection=document.querySelector('#club-hub');
  const hubContent=document.querySelector('#club-hub-content');
  let lastHubId='';
  retryActions.hub=()=>{if(lastHubId)openTeamHub(lastHubId);};
- /* Stage 5: club hub = lazy module views/team.js. */
+ 
  let teamModuleRequested=false;
  function openTeamHub(teamId){
   if(!hubSection||!hubContent)return;
