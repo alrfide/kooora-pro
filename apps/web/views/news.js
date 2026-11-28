@@ -57,7 +57,6 @@ function renderNewsView(data){
   if(filtered.length>page.length)html+=`<button type="button" class="btn btn-ghost" data-news-more>${esc(t('newsMore'))}</button>`;
  }
  list.innerHTML=html;
- newsMaybeExpand(items.length);
 }
 function newsReportTeams(report){
  const m=((feedData&&feedData.items)||[]).find(x=>String(x.id)===String(report.match_id));
@@ -95,8 +94,8 @@ if(newsSectionEl){
   const open=event.target.closest('[data-report-open]');
   if(open){event.preventDefault();newsView.articleId=open.dataset.reportOpen;newsView.shown=10;renderNewsView(lastNewsData);newsSectionEl.scrollIntoView({behavior:'smooth',block:'start'});return;}
   const chip=event.target.closest('[data-news-filter]');
-  if(chip){newsView.filter=chip.dataset.newsFilter;newsView.articleId=null;newsView.shown=10;renderNewsView(lastNewsData);return;}
-  if(event.target.closest('[data-news-more]')){newsView.shown+=10;renderNewsView(lastNewsData);return;}
+  if(chip){newsView.filter=chip.dataset.newsFilter;newsView.articleId=null;newsView.shown=10;renderNewsView(lastNewsData);newsMaybeExpand((lastNewsData&&lastNewsData.items||[]).length);return;}
+  if(event.target.closest('[data-news-more]')){newsView.shown+=10;newsMaybeExpand((lastNewsData&&lastNewsData.items||[]).length);renderNewsView(lastNewsData);return;}
   if(event.target.closest('[data-news-back]')){newsView.articleId=null;renderNewsView(lastNewsData);return;}
   const matchBtn=event.target.closest('[data-news-match]');
   if(matchBtn)openMatchDetail(matchBtn.dataset.newsMatch);

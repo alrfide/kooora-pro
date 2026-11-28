@@ -64,10 +64,7 @@ function statsPanels(){
 }
 async function loadStatsExtrasData(){
  try{
-  const [tr,rr]=await Promise.all([fetch('/api/stats/standings'),fetch('/api/stats/rankings?type=team&metric=points')]);
-  const [td,rd]=await Promise.all([tr.json(),rr.json()]);
-  if(!tr.ok)throw Error(td.error||'Statistics unavailable');
-  if(!rr.ok)throw Error(rd.error||'Rankings unavailable');
+  const [td,rd]=await Promise.all([fetchShared('standings','/api/stats/standings'),fetch('/api/stats/rankings?type=team&metric=points').then(r=>r.json().then(d=>{if(!r.ok)throw Error(d.error||'Rankings unavailable');return d;}))]);
   statsExtrasData.table=td;statsExtrasData.rankings=rd;statsExtrasData.err=false;
  }catch(e){statsExtrasData.err=true;}
  statsPanels();

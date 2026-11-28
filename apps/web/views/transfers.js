@@ -56,8 +56,7 @@ function renderTransfersResults(){
 }
 async function loadTransfers(){
  try{
-  const r=await fetch('/api/hub/transfers?limit=100');const d=await r.json();
-  if(!r.ok)throw Error(d.error||'Transfers unavailable');
+  const d=await fetchShared('transfers','/api/hub/transfers?limit=100');
   transfersData.items=Array.isArray(d.items)?d.items:[];transfersData.err=false;
  }catch(e){transfersData.err=true;}
  renderTransfers();

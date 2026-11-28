@@ -139,27 +139,25 @@ function homeRenderAll(){
   +homeTransfersHtml()+homeBuzzHtml();
 }
 async function loadHomeNews(){
- if(homeData.news||lastNewsData){homeRenderAll();return;}
- try{const r=await fetch('/api/news?limit=7');const d=await r.json();if(!r.ok)throw Error(d.error||'News unavailable');homeData.news=d;homeData.errors.news=false;}
+ if(homeData.news){homeRenderAll();return;}
+ try{const d=await fetchShared('news','/api/news?limit=12');homeData.news=d;homeData.errors.news=false;}
  catch(e){homeData.errors.news=true;}
  homeRenderAll();
 }
 async function loadHomeStats(){
  try{
-  const [tr,sr,ar]=await Promise.all([fetch('/api/stats/standings'),fetch('/api/stats/top-scorers?limit=5'),fetch('/api/stats/top-assists?limit=5')]);
-  const [td,sd,ad]=await Promise.all([tr.json(),sr.json(),ar.json()]);
-  if(!tr.ok||!sr.ok)throw Error('Statistics unavailable');
+  const [td,sd,ad]=await Promise.all([fetchShared('standings','/api/stats/standings'),fetchShared('scorers','/api/stats/top-scorers'),fetchShared('assists','/api/stats/top-assists')]);
   homeData.standings=td;homeData.scorers=sd;homeData.assists=ad;homeData.errors.stats=false;
  }catch(e){homeData.errors.stats=true;}
  homeRenderAll();
 }
 async function loadHomeTransfers(){
- try{const r=await fetch('/api/hub/transfers?limit=6');const d=await r.json();if(!r.ok)throw Error(d.error||'Transfers unavailable');homeData.transfers=d;homeData.errors.transfers=false;}
+ try{const d=await fetchShared('transfers','/api/hub/transfers?limit=100');homeData.transfers=d;homeData.errors.transfers=false;}
  catch(e){homeData.errors.transfers=true;}
  homeRenderAll();
 }
 async function loadHomeBuzz(){
- try{const r=await fetch('/api/community/posts?limit=30');const d=await r.json();if(!r.ok)throw Error(d.error||'Community unavailable');homeData.buzz=d;homeData.errors.buzz=false;}
+ try{const d=await fetchShared('posts','/api/community/posts?limit=40');homeData.buzz=d;homeData.errors.buzz=false;}
  catch(e){homeData.errors.buzz=true;}
  homeRenderAll();
 }
