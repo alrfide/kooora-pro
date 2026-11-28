@@ -22,7 +22,7 @@ class FrontendPerformanceTests(unittest.TestCase):
 
     def test_service_worker_cache_version_was_bumped(self):
         worker = (ROOT / "apps" / "web" / "service-worker.js").read_text(encoding="utf-8")
-        self.assertIn("kooora-pro-shell-v46", worker)
+        self.assertIn("kooora-pro-shell-v47", worker)
         self.assertNotIn("kooora-pro-shell-v32", worker)
 
     def test_accessibility_and_mobile_targets(self):

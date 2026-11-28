@@ -1,6 +1,12 @@
 /* KOOORA PRO PWA shell. Never cache authenticated or community API responses. */
 /* Iteration 52: grouped league feed, full Arabic re-render, lazy team map. */
-const CACHE_NAME='kooora-pro-shell-v46';
+/* v47 (redesign fix): the shell was cache-FIRST while this file stayed
+   byte-identical across the redesign deploys, so returning visitors were
+   served the pre-redesign app.js/style.css from the v46 cache forever and
+   the new sections rendered empty. The cache name is bumped (the activate
+   handler deletes v46) and shell assets are now stale-while-revalidate:
+   instant from cache, always refreshed from the network in the background. */
+const CACHE_NAME='kooora-pro-shell-v47';
 const SHELL=['/','/index.html','/style.css','/app.js','/manifest.webmanifest','/offline.html','/icons/icon.svg','/icons/icon-192.png','/icons/icon-512.png','/fonts/cairo-arabic.woff2','/fonts/cairo-latin.woff2'];
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
@@ -35,10 +41,16 @@ self.addEventListener('fetch',event=>{
   })());return;
  }
  if(SHELL.includes(url.pathname)){
-  event.respondWith(caches.match(request).then(cached=>cached||fetch(request).then(response=>{
-   if(response.ok){const copy=response.clone();caches.open(CACHE_NAME).then(cache=>cache.put(request,copy));}
-   return response;
-  })));return;
+  event.respondWith((async()=>{
+   const cache=await caches.open(CACHE_NAME);
+   const cached=await cache.match(request);
+   const refresh=fetch(request).then(response=>{
+    if(response.ok)cache.put(request,response.clone());
+    return response;
+   }).catch(()=>null);
+   if(cached){event.waitUntil(refresh);return cached;}
+   return (await refresh)||new Response('offline',{status:503});
+  })());return;
  }
 });
 self.addEventListener('push',event=>{
