@@ -1,12 +1,13 @@
 /* KOOORA PRO PWA shell. Never cache authenticated or community API responses. */
 /* Iteration 52: grouped league feed, full Arabic re-render, lazy team map. */
-/* v47 (redesign fix): the shell was cache-FIRST while this file stayed
+/* v48: force-replace every cached shell so all returning visitors pick up the TDZ-fixed app.js immediately (the v47 SWR refresh alone left one stale load). 
+   v47 (redesign fix): the shell was cache-FIRST while this file stayed
    byte-identical across the redesign deploys, so returning visitors were
    served the pre-redesign app.js/style.css from the v46 cache forever and
    the new sections rendered empty. The cache name is bumped (the activate
    handler deletes v46) and shell assets are now stale-while-revalidate:
    instant from cache, always refreshed from the network in the background. */
-const CACHE_NAME='kooora-pro-shell-v47';
+const CACHE_NAME='kooora-pro-shell-v48';
 const SHELL=['/','/index.html','/style.css','/app.js','/manifest.webmanifest','/offline.html','/icons/icon.svg','/icons/icon-192.png','/icons/icon-512.png','/fonts/cairo-arabic.woff2','/fonts/cairo-latin.woff2'];
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
