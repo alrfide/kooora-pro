@@ -1,0 +1,42 @@
+name: Sync metadata (TheSportsDB clubs + players)
+
+# Weekly club/player metadata refresh (badges, venues, formed year,
+# squads, bios — TheSportsDB owns metadata only, never scores).
+# Sequential with courtesy delays inside the sync script, sized for
+# the free tier.
+#
+# PERSISTENT STORE STATUS: the metadata lands in the canonical store;
+# on an ephemeral runner it is discarded. Until the owner's free
+# Neon/Supabase Postgres is wired (signup pending, variable
+# KOOORA_PERSISTENT_DB_CONFIGURED), this workflow is a no-op with an
+# explicit notice — in the meantime the same sync runs inside the
+# deployment loop (free/start-free.sh, weekly tick).
+
+on:
+  schedule:
+    - cron: "41 4 * * 3"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-metadata
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync metadata into the persistent store (when configured)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        env:
+          KOOORA_PRIMARY_BACKEND: postgres
+          KOOORA_CANONICAL_BACKEND: postgres
+          PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+          CANONICAL_DATABASE_URL: ${{ secrets.CANONICAL_DATABASE_URL }}
+        run: python services/workers/sync_thesportsdb.py
+      - name: Notice (persistent store pending)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
+        run: echo "::notice::Persistent store not configured yet (owner Neon/Supabase signup pending) — metadata sync skipped here; it runs weekly inside the deployment loop instead."

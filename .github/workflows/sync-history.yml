@@ -1,0 +1,55 @@
+name: Sync history (football.json CC0 backbone)
+
+# Weekly historical import from OpenFootball football.json (CC0-1.0):
+# complete past seasons for the top-5 leagues through the dedup
+# upsert. Idempotent by construction — the validation step re-runs
+# the import and requires inserted=0, then scans the store for
+# canonical duplicate keys (must be 0).
+#
+# PERSISTENT STORE STATUS: same prerequisite as sync-fixtures —
+# without the owner's free Neon/Supabase Postgres (signup pending,
+# variable KOOORA_PERSISTENT_DB_CONFIGURED), the import targets a
+# throwaway store and serves as an end-to-end idempotency proof.
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-history
+  cancel-in-progress: false
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Import history into the persistent store (when configured)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        env:
+          KOOORA_PRIMARY_BACKEND: postgres
+          PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+        run: |
+          python services/workers/sync_football_json.py
+          python services/workers/validate_data.py
+      - name: Idempotency proof on a throwaway store (persistent store pending)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
+        run: |
+          echo "::notice::Persistent store not configured yet (owner Neon/Supabase signup pending) — proving import idempotency on a throwaway store."
+          python services/workers/sync_football_json.py --database /tmp/history.db > /tmp/run1.json
+          python services/workers/sync_football_json.py --database /tmp/history.db > /tmp/run2.json
+          python - <<'PY'
+          import json, re
+          def totals(path):
+              text = open(path).read()
+              report = json.loads(text[:text.rindex('}') + 1])
+              return report['inserted'], report['merged']
+          inserted2, merged2 = totals('/tmp/run2.json')
+          assert inserted2 == 0 and merged2 == 0, f're-import not idempotent: {totals("/tmp/run2.json")}'
+          print('idempotency proof OK: second import inserted=0 merged=0')
+          PY
+          python services/workers/validate_data.py --database /tmp/history.db

@@ -1,0 +1,45 @@
+name: Backup (persistent store)
+
+# Daily backup of the persistent Postgres store to a workflow
+# artifact (7-day retention, inside free-plan artifact limits).
+#
+# STATUS: BLOCKED on the same owner action as the sync workflows —
+# there is no persistent store to back up until the free Neon or
+# Supabase Postgres is provisioned (signup pending). Until variable
+# KOOORA_PERSISTENT_DB_CONFIGURED=true and secret PRIMARY_DATABASE_URL
+# exist, this workflow is a no-op with an explicit notice. (The live
+# deployment's SQLite stores are ephemeral by platform design; the
+# fixture catalogue self-heals from provider syncs, and user data
+# becomes durable exactly when the persistent store lands.)
+
+on:
+  schedule:
+    - cron: "7 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dump the persistent store (when configured)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        env:
+          PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+        run: |
+          docker run --rm -e PGURL="$PRIMARY_DATABASE_URL" postgres:16-alpine \
+            sh -c 'pg_dump "$PGURL" --no-owner --format=plain' > kooora-backup.sql
+          gzip kooora-backup.sql
+      - name: Upload backup artifact
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kooora-db-backup
+          path: kooora-backup.sql.gz
+          retention-days: 7
+      - name: Notice (persistent store pending)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
+        run: echo "::notice::No persistent store configured yet (owner Neon/Supabase signup pending) — nothing to back up."

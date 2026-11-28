@@ -1,0 +1,47 @@
+name: Sync fixtures (ESPN recent + OpenLigaDB)
+
+# Zero-cost scheduling (master plan §6): refreshes the fixture/result
+# window every 6 hours. Every sync script is idempotent — re-runs
+# insert 0 duplicates (dedup is enforced by canonical match keys).
+#
+# PERSISTENT STORE STATUS: GitHub Actions runners are ephemeral, so
+# scheduled syncs only become meaningful once a persistent store is
+# wired (free Neon or Supabase Postgres — OWNER SIGNUP STILL PENDING).
+# Until repository variable KOOORA_PERSISTENT_DB_CONFIGURED=true and
+# secret PRIMARY_DATABASE_URL exist, this workflow runs the same
+# pipeline against a THROWAWAY SQLite store and validates it
+# (pipeline smoke proof), then discards it. It never pretends to have
+# updated production data.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-fixtures
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync against the persistent store (when configured)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        env:
+          KOOORA_PRIMARY_BACKEND: postgres
+          PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+        run: |
+          python services/workers/sync_espn.py --days-back 1 --days-forward 2
+          python services/workers/sync_openligadb.py
+      - name: Pipeline smoke on a throwaway store (persistent store pending)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
+        run: |
+          echo "::notice::Persistent store not configured yet (owner Neon/Supabase signup pending) — running pipeline smoke on a throwaway store; nothing is persisted."
+          python services/workers/sync_espn.py --database /tmp/smoke.db --days-back 0 --days-forward 1
+          python services/workers/sync_openligadb.py --database /tmp/smoke.db
+          python services/workers/validate_data.py --database /tmp/smoke.db

@@ -1,0 +1,32 @@
+name: Keep-alive (Render free wake-up ping)
+
+# Permanent wake-up pinger for the Render free deployment, independent
+# of any personal device: GitHub's own scheduler calls the featherweight
+# /api/health/ping every 10 minutes so the free instance does not sleep
+# (Render free sleeps after ~15 idle minutes; a sleeping instance also
+# wakes on the ping itself, just slower). The script is GET-only and
+# touches no database or provider work.
+#
+# Northflank (the planned always-on host) needs no pinger; this exists
+# for the Render free backup only.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ping the live service
+        run: python3 services/workers/keep_alive.py https://kooora-pro.onrender.com
