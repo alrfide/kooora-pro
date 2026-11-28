@@ -1,0 +1,136 @@
+"""Club-hub identity regression tests.
+
+Root cause covered: club identity in the primary store is keyed by
+the raw display name each provider used first, and providers disagree
+on spellings for the same club (ESPN Serie A 'Inter' vs ESPN UEFA
+'Internazionale'; Ligue 1 'Monaco' vs UEFA 'AS Monaco'). The hub used
+to resolve ONE team row and match lineup/event/canonical records by
+exact name, so every record filed under a sibling spelling was
+invisible — the 'Inter' hub returned an empty squad while the
+'Internazionale' hub held the whole squad (verified live 2026-11-28).
+
+The hub now treats every spelling that shares the canonical
+``team_key`` as one club: matches, events, lineups and canonical
+roster records are aggregated across all variant rows.
+"""
+import os, sys, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault('DATABASE_PATH', str(Path('/tmp') / 'kooora-hubid-shared.db'))
+os.environ.setdefault('CANONICAL_DATABASE_PATH', str(Path('/tmp') / 'kooora-hubid-shared-canonical.db'))
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / 'integration' / 'api'))
+
+import server
+from integration.team_hub import build_team_hub
+
+
+def _match(mid, home, away, hs, as_, kickoff, league='Serie A'):
+    return {'id': mid, 'home': home, 'away': away, 'home_score': hs,
+            'away_score': as_, 'status': 'FT', 'minute': 90,
+            'kickoff': kickoff, 'league': league, 'country': 'Italy',
+            'source': 'espn', 'demo': False, 'events': []}
+
+
+class VariantClubHubTests(unittest.TestCase):
+    def setUp(self):
+        from integration.api.db import PrimaryStore
+        from integration.persistence import CanonicalStore
+        self.primary_path = Path('/tmp') / 'kooora-hubid.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubid-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            # One club, two stored identities: domestic + UEFA spelling.
+            server.save_match(c, _match('espn-dom-1', 'Inter', 'Torino', 2, 0,
+                                        '2026-11-21T19:45:00Z'), 'espn')
+            server.save_match(c, _match('espn-ucl-1', 'Internazionale', 'Ajax Amsterdam',
+                                        1, 1, '2026-11-25T20:00:00Z',
+                                        league='UEFA Champions League'), 'espn')
+            # An unrelated club whose name merely starts alike.
+            server.save_match(c, _match('espn-other-1', 'Inter Miami CF', 'Orlando City',
+                                        3, 1, '2026-11-22T00:30:00Z', league='MLS'), 'espn')
+            # Goal event filed under the UEFA spelling.
+            c.execute("INSERT INTO events VALUES('ev-ucl-1','espn-ucl-1',44,'goal','Goal','Internazionale','L. Martinez','espn')")
+        canonical = CanonicalStore(self.canonical_path)
+        # Lineups filed under the UEFA spelling only; the same player
+        # also appears once under the domestic spelling.
+        canonical.record_source('espn', 'lineup', 'espn-ucl-1:internazionale',
+                                {'team': 'Internazionale', 'fixture_id': 'espn-ucl-1',
+                                 'players': [{'name': 'L. Martinez', 'starter': True, 'position': 'Forward', 'number': 10},
+                                             {'name': 'N. Barella', 'starter': True, 'position': 'Midfielder', 'number': 23}]})
+        canonical.record_source('espn', 'lineup', 'espn-dom-1:inter',
+                                {'team': 'Inter', 'fixture_id': 'espn-dom-1',
+                                 'players': [{'name': 'L. Martinez', 'starter': True, 'position': 'Forward', 'number': 10}]})
+        # A lineup for the look-alike club — must NOT leak into Inter.
+        canonical.record_source('espn', 'lineup', 'espn-other-1:inter-miami-cf',
+                                {'team': 'Inter Miami CF', 'fixture_id': 'espn-other-1',
+                                 'players': [{'name': 'L. Messi', 'starter': True, 'position': 'Forward', 'number': 10}]})
+        # Canonical roster record filed under the variant spelling.
+        canonical.ensure_entity('player', 'H. Calhanoglu',
+                                {'team': 'Internazionale', 'position': 'Midfielder',
+                                 'nationality': 'Türkiye', 'source': 'thesportsdb'},
+                                entity_id='player:thesportsdb:999')
+
+    def test_hub_merges_variant_spellings(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:inter')
+        self.assertIsNotNone(hub)
+        names = [p['name'] for p in hub['squad']]
+        # Squad assembled from records filed under BOTH spellings,
+        # plus the canonical roster record under the variant.
+        self.assertIn('L. Martinez', names)
+        self.assertIn('N. Barella', names)
+        self.assertIn('H. Calhanoglu', names)
+        # The look-alike club's player must not leak in.
+        self.assertNotIn('L. Messi', names)
+        # Split appearances merged into a single slot (1 + 1).
+        martinez = next(p for p in hub['squad'] if p['name'] == 'L. Martinez')
+        self.assertEqual(martinez['appearances'], 2)
+        # Matches and stats span both stored identities.
+        self.assertEqual(hub['stats']['played'], 2)
+        self.assertEqual(hub['stats']['points'], 4)
+        self.assertEqual(len(hub['results']), 2)
+        # Top scorers see the goal filed under the variant spelling.
+        self.assertEqual(hub['top_scorers'], [{'player': 'L. Martinez', 'goals': 1}])
+
+    def test_variant_entry_point_resolves_to_same_club(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'Internazionale')
+        self.assertIsNotNone(hub)
+        self.assertEqual(len(hub['squad']), 3)
+        self.assertEqual(hub['stats']['played'], 2)
+
+
+class TeamKeySharedVariantTests(unittest.TestCase):
+    """Spellings that already share a team_key ('Monaco'/'AS Monaco')."""
+
+    def setUp(self):
+        from integration.api.db import PrimaryStore
+        from integration.persistence import CanonicalStore
+        self.primary_path = Path('/tmp') / 'kooora-hubid2.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubid2-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            server.save_match(c, _match('espn-l1-1', 'Monaco', 'Lille', 2, 1,
+                                        '2026-11-22T20:00:00Z', league='Ligue 1'), 'espn')
+            server.save_match(c, _match('espn-ucl-2', 'AS Monaco', 'Arsenal', 0, 0,
+                                        '2026-11-25T20:00:00Z',
+                                        league='UEFA Champions League'), 'espn')
+        canonical = CanonicalStore(self.canonical_path)
+        canonical.record_source('espn', 'lineup', 'espn-ucl-2:as-monaco',
+                                {'team': 'AS Monaco', 'fixture_id': 'espn-ucl-2',
+                                 'players': [{'name': 'A. Golovin', 'starter': True, 'position': 'Midfielder', 'number': 10}]})
+
+    def test_domestic_hub_sees_european_lineups(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:monaco')
+        self.assertIsNotNone(hub)
+        self.assertEqual([p['name'] for p in hub['squad']], ['A. Golovin'])
+        self.assertEqual(hub['stats']['played'], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

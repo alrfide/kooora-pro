@@ -14,8 +14,45 @@ import re
 import time
 from typing import Any, Callable
 
+from integration.providers.identity import team_key
+
 FINISHED = {'FT', 'AET', 'PEN'}
 GOAL_TYPES = {'goal', 'penalty_goal'}
+
+
+def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
+    """Every stored identity of one club: (team ids, canonical keys).
+
+    Club identity is NOT a single display name in this platform: the
+    primary store keys team rows by the raw name each provider used
+    first (``save_match`` inserts-or-ignores by name slug), and
+    providers disagree — ESPN's Serie A vocabulary says 'Inter', its
+    UEFA vocabulary says 'Internazionale'; Ligue 1 says 'Monaco',
+    UEFA says 'AS Monaco'. The same club therefore fragments into
+    several team rows, each holding only its own matches, while
+    lineup/event records are stored under whichever spelling the
+    source used. Matching stored records by exact name against ONE
+    resolved row made every record filed under a sibling spelling
+    invisible (the 'Inter' hub returned an empty squad while the
+    'Internazionale' hub held all 23 players). Identity here is the
+    canonical ``team_key`` — the same key the de-duplication layer
+    uses — so every spelling that keys alike is one club.
+    """
+    keys = {team_key(team.get('name'))}
+    ids = [team['id']]
+    with connect() as c:
+        rows = c.execute('SELECT id, name FROM teams').fetchall()
+    for row in rows:
+        row = dict(row)
+        if row['id'] == team['id']:
+            continue
+        if team_key(row.get('name')) in keys:
+            ids.append(row['id'])
+    return ids, keys
+
+
+def _key_matches(value: Any, keys: set[str]) -> bool:
+    return team_key(value) in keys
 
 
 def _slug(name: str) -> str:
@@ -42,24 +79,46 @@ def find_team(connect: Callable, team_ref: str):
         return dict(row) if row else None
 
 
-def _squad_from_lineups(canonical_db, team_name: str, matches_by_id: dict) -> list[dict]:
-    """Players with stored appearances for this club (ESPN lineups)."""
+def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dict) -> list[dict]:
+    """Players with stored appearances for this club (ESPN lineups).
+
+    Lineup records carry the team spelling their source used, so the
+    filter is by canonical team key, not exact name — and a player
+    whose appearances are split across two spellings of the club
+    (e.g. 'Inter' in Serie A lineups, 'Internazionale' in UEFA ones)
+    is merged into one slot with summed appearances.
+    """
     try:
         from integration.persistence import CanonicalStore
         from integration.seo_pages import build_player_index
         index = build_player_index(CanonicalStore(canonical_db), matches_by_id)
     except Exception:
         return []
-    squad = [dict(slot) for slot in index.values()
-             if str(slot.get('team') or '').casefold() == team_name.casefold()]
-    for slot in squad:
+    merged: dict[str, dict] = {}
+    for slot in index.values():
+        if not _key_matches(slot.get('team'), variant_keys):
+            continue
+        slot = dict(slot)
         slot['source'] = 'espn-lineups'
         slot.pop('lastmod', None)
+        name_key = re.sub(r'\s+', ' ', str(slot.get('name') or '').strip().casefold())
+        if not name_key:
+            continue
+        existing = merged.get(name_key)
+        if existing is None:
+            merged[name_key] = slot
+            continue
+        existing['appearances'] = (existing.get('appearances') or 0) + (slot.get('appearances') or 0)
+        existing['starts'] = (existing.get('starts') or 0) + (slot.get('starts') or 0)
+        if (slot.get('appearances') or 0) > 0 and not (existing.get('position')):
+            existing['position'] = slot.get('position')
+            existing['number'] = slot.get('number')
+    squad = list(merged.values())
     squad.sort(key=lambda s: (-(s.get('appearances') or 0), str(s.get('name') or '')))
     return squad
 
 
-def _canonical_players(canonical_db, team_name: str) -> list[dict]:
+def _canonical_players(canonical_db, variant_keys: set[str]) -> list[dict]:
     """Squad/bio records stored in the canonical store (TheSportsDB)."""
     try:
         from integration.persistence import CanonicalStore
@@ -70,7 +129,7 @@ def _canonical_players(canonical_db, team_name: str) -> list[dict]:
     out = []
     for item in items:
         attrs = item.get('attributes') or {}
-        if str(attrs.get('team') or '').casefold() != team_name.casefold():
+        if not _key_matches(attrs.get('team'), variant_keys):
             continue
         out.append({'id': item.get('id'), 'name': item.get('display_name'),
                     'position': attrs.get('position'),
@@ -105,20 +164,30 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
     if team is None:
         return None
     team_id, team_name = team['id'], team['name']
+    variant_ids, variant_keys = _club_variants(connect, team)
+    variant_id_set = set(variant_ids)
+    placeholders = ','.join('?' for _ in variant_ids)
     with connect() as c:
         rows = [dict(r) for r in c.execute(
-            '''SELECT m.id, m.kickoff, m.status, m.minute, m.home_score,
-                      m.away_score, m.source, m.payload,
+            f'''SELECT m.id, m.kickoff, m.status, m.minute, m.home_score,
+                      m.away_score, m.source, m.payload, m.home_id, m.away_id,
                       ht.name AS home, at.name AS away, l.name AS league
                FROM matches m
                JOIN teams ht ON ht.id = m.home_id
                JOIN teams at ON at.id = m.away_id
                LEFT JOIN leagues l ON l.id = m.league_id
-               WHERE m.home_id = ? OR m.away_id = ?
-               ORDER BY m.kickoff''', (team_id, team_id))]
-        event_rows = [dict(r) for r in c.execute(
-            'SELECT player, type, COUNT(*) AS n FROM events WHERE team = ? '
-            'GROUP BY player, type', (team_name,))]
+               WHERE m.home_id IN ({placeholders}) OR m.away_id IN ({placeholders})
+               ORDER BY m.kickoff''', (*variant_ids, *variant_ids))]
+        # Events are stored under the team spelling their source used;
+        # aggregate in Python so every variant spelling of this club
+        # counts, not only the resolved row's exact name.
+        event_rows = []
+        for r in c.execute(
+                'SELECT player, type, team, COUNT(*) AS n FROM events '
+                'GROUP BY player, type, team'):
+            r = dict(r)
+            if _key_matches(r.get('team'), variant_keys):
+                event_rows.append(r)
     matches_by_id: dict[str, dict] = {}
     fixtures, results = [], []
     stats = {'played': 0, 'won': 0, 'drawn': 0, 'lost': 0,
@@ -131,7 +200,7 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
             payload = {}
         matches_by_id[row['id']] = payload
         row['demo'] = bool(payload.get('demo'))
-        is_home = payload.get('home') == team_name or row['home'] == team_name
+        is_home = row.get('home_id') in variant_id_set
         if row['status'] in FINISHED and row['home_score'] is not None:
             results.append(row)
             gf = row['home_score'] if is_home else row['away_score']
@@ -157,14 +226,18 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
                    sorted(scorers.items(), key=lambda kv: (-kv[1], kv[0]))[:10]]
     # Squad: lineup-derived players first (they carry real appearances);
     # canonical-store roster records fill in players without appearances.
-    squad = _squad_from_lineups(canonical_db, team_name, matches_by_id)
+    squad = _squad_from_lineups(canonical_db, variant_keys, matches_by_id)
     known = {re.sub(r'\s+', ' ', str(s.get('name') or '').strip().casefold()) for s in squad}
-    for extra in _canonical_players(canonical_db, team_name):
+    for extra in _canonical_players(canonical_db, variant_keys):
         key = re.sub(r'\s+', ' ', str(extra.get('name') or '').strip().casefold())
         if key and key not in known:
             squad.append(extra)
             known.add(key)
-    metadata = _team_metadata(canonical_db, team_id)
+    metadata = None
+    for variant_id in variant_ids:
+        metadata = _team_metadata(canonical_db, variant_id)
+        if metadata:
+            break
     profile = {'id': team_id, 'name': team_name, 'country': team['country'],
                'logo': team['logo'] or (metadata or {}).get('badge')}
     if metadata:

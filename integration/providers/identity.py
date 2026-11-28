@@ -51,6 +51,15 @@ _NAME_ALIASES = {
     'schalke': 'schalke',
     'st pauli': 'st pauli',
     'pauli st': 'st pauli',
+    # ESPN's domestic vocabulary ('Inter', Serie A) vs its European
+    # vocabulary ('Internazionale', UEFA competitions) for one club —
+    # without this entry the two spellings key differently and the
+    # club fragments into two identities (verified live 2026-11-28:
+    # 'Inter' hub held 151 matches and no squad, 'Internazionale'
+    # held 1 match and the whole squad).
+    'internazionale': 'inter',
+    'inter milan': 'inter',
+    'internazionale milano': 'inter',
 }
 
 
