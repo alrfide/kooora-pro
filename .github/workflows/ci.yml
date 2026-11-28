@@ -73,7 +73,7 @@ jobs:
       - name: Smoke test public gateway
         run: |
           docker run -d --name kooora-public -p 18080:8080 \
-            --entrypoint python3 kooora-pro:ci services/api/server.py
+            --entrypoint python3 kooora-pro:ci -m services.api.server
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/api/health/ready >/tmp/kooora-ready.json; then
               cat /tmp/kooora-ready.json

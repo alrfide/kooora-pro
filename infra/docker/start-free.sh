@@ -111,4 +111,4 @@ fi
 
 # --- (د) الخادم في المقدمة ----------------------------------------
 log "تشغيل خادم KOOORA PRO على المنفذ $PORT…"
-exec python3 services/api/server.py
+exec python3 -m services.api.server
