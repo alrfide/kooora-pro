@@ -31,6 +31,19 @@ class FrontendPerformanceTests(unittest.TestCase):
         self.assertLess(declared, first_use,
                         "retryActions must be declared before its first assignment")
 
+    def test_day_feed_fetch_has_a_timeout(self):
+        # A hung day-feed fetch (e.g. during a cold start) used to leave
+        # feedDayCache stuck on 'loading' forever: the Today/Yesterday/
+        # Tomorrow views rendered the empty text all session while the tab
+        # badge counted matches from the main window. The fetch must carry
+        # the same AbortController timeout pattern as the main feed fetch,
+        # so a stall resolves to the retryable 'error' state instead.
+        app = (ROOT / "apps" / "web" / "app.js").read_text(encoding="utf-8")
+        start = app.index("async function ensureDayFeed")
+        body = app[start:start + 900]
+        self.assertIn("AbortController", body)
+        self.assertIn("controller.abort()", body)
+
     def test_service_worker_cache_version_was_bumped(self):
         worker = (ROOT / "apps" / "web" / "service-worker.js").read_text(encoding="utf-8")
         self.assertIn("kooora-pro-shell-v48", worker)
