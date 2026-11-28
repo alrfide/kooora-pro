@@ -44,7 +44,7 @@ header{min-height:76px;padding:0 clamp(20px,6vw,90px);display:flex;align-items:c
 .ball{color:var(--green);margin-inline-end:8px;font-size:19px}
 nav{display:flex;gap:30px}
 nav a{color:#d3dce3;text-decoration:none;font-size:14px;font-weight:600;padding:8px 2px;border-bottom:2px solid transparent;transition:color .15s ease,border-color .15s ease}
-nav a:hover{color:var(--green);border-bottom-color:var(--green)}
+nav a:hover,nav a.is-active{color:var(--green);border-bottom-color:var(--green)}
 html[data-theme="light"] nav a{color:#33505f}
 select,button{background:var(--panel);color:var(--white);border:1px solid var(--line-strong);padding:10px 13px;border-radius:10px;font:inherit;font-size:14px;transition:border-color .15s ease,background .15s ease,transform .1s ease}
 button{cursor:pointer}
