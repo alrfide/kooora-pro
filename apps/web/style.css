@@ -1,11 +1,10 @@
-/* KOOORA PRO design system — "Stadium Night": dark surfaces, pitch
-   green + gold accents, live red, self-hosted Cairo (fonts/). */
+/* KOOORA PRO "Stadium Night" design system. */
 :root{
   color-scheme:dark;
   --navy:#050d18;            /* page background */
   --bg-2:#081627;             /* alternating section background */
   --panel:#0c1e30;            /* card / panel surface */
-  --panel-2:#081827;          /* inset surface (was hard-coded #071b2c) */
+  --panel-2:#081827;          /* inset surface */
   --panel-3:#12304a;          /* hover / raised surface */
   --field:#0a1a2b;            /* input background */
   --line:rgba(148,184,214,.16);
@@ -24,7 +23,7 @@
   --shadow-lg:0 18px 55px rgba(0,0,0,.5);
   --radius:14px;
   --font:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
-  /* Stage 2 tokens: gold accent, formal aliases, scales */
+  /* Stage 2 tokens */
   --gold:#e9b44c;--gold-ink:#221a04;--gold-soft:rgba(233,180,76,.13);
   --text:#eef6fb;--surface-muted:#1c2f45;--panel-soft:rgba(255,255,255,.03);
   --radius-sm:9px;--radius-lg:18px;--shadow-sm:0 4px 14px rgba(0,0,0,.28);
@@ -66,7 +65,7 @@ input,textarea{font:inherit}
 .cta{display:inline-block;margin-top:25px;color:var(--green-ink);background:var(--green);padding:13px 22px;border-radius:10px;text-decoration:none;font-weight:800;box-shadow:0 8px 24px rgba(46,230,168,.25);transition:transform .12s ease,box-shadow .12s ease}
 .cta:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(46,230,168,.32)}
 
-/* ---------- Sections & match cards ---------- */
+/* Sections & match cards */
 .section{padding:75px clamp(20px,8vw,120px)}
 .section-head{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:28px}
 h2{font-size:clamp(28px,4vw,42px);margin:8px 0;letter-spacing:-.5px}
@@ -107,7 +106,7 @@ html[dir=rtl] .section-head{flex-direction:row}
 .fan-preferences label{display:flex;align-items:center;gap:8px}
 .fan-preferences input{min-width:0;flex:0 0 auto}
 
-/* ---------- Directory, standings, profiles ---------- */
+/* Directory, standings, profiles */
 .directory{background:var(--bg-2)}
 .directory-controls{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0}
 .directory-controls input{min-width:200px;flex:1;background:var(--field);color:var(--white);border:1px solid var(--line-strong);padding:11px;border-radius:10px}
@@ -143,7 +142,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .profile-matches>div{display:flex;justify-content:space-between;gap:8px;padding:9px;background:var(--panel);border-radius:8px}
 .profile-matches small{color:var(--muted)}
 
-/* ---------- Match centre & calendar ---------- */
+/* Match centre & calendar */
 .match-open{margin-top:14px;width:100%;border-color:rgba(46,230,168,.4);color:var(--green);font-weight:700;background:var(--green-soft)}
 .match-open:hover{background:rgba(46,230,168,.2);border-color:var(--green)}
 .match-detail{margin-top:22px;padding:22px;background:var(--panel-2);border:1px solid rgba(46,230,168,.4);border-radius:var(--radius)}
@@ -162,7 +161,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .calendar-results{display:grid;gap:14px}
 @media(max-width:650px){.match-detail-head{align-items:flex-start}}
 
-/* ---------- Scouting & predictions (Iterations 26–28) ---------- */
+/* Scouting & predictions */
 .scouting-panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.2rem;margin:1.2rem 0}
 .scouting-panel h3{margin:.2rem 0 1rem}
 .scouting-controls{display:flex;flex-wrap:wrap;align-items:end;gap:.8rem;margin:1rem 0}
@@ -193,7 +192,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .match-detail-grid h4{margin:.4rem 0 .8rem}
 .match-detail-grid section{min-width:0}
 
-/* ---------- Personalized fan centre (Iteration 29) ---------- */
+/* Fan centre (Iteration 29) */
 .personalized-home{margin:1.25rem 0;padding:1.1rem;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
 .personalized-home h3{margin:.1rem 0 .4rem}
 .personalized-home .fan-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.65rem}
@@ -201,7 +200,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .fan-toolbar button,.personalized-home button{cursor:pointer}
 @media(max-width:640px){.fan-toolbar{align-items:stretch}.fan-toolbar button{width:100%}}
 
-/* ---------- Community hub ---------- */
+/* Community hub */
 .community-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem;align-items:start}
 .community-panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.1rem;min-width:0}
 .community-panel h3{margin:.2rem 0 .9rem}
@@ -227,7 +226,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 #community-chat-messages p{padding:.45rem .65rem;border-bottom:1px solid var(--line);margin:0}
 .fan-badge{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .7rem;margin:.2rem;border:1px solid var(--line-strong);border-radius:999px;font-size:.85rem}
 
-/* ---------- App shell: settings, offline banner, mobile dock (Iteration 32) ---------- */
+/* App shell (Iteration 32) */
 .app-actions{display:flex;align-items:center;gap:8px}
 .app-actions button{min-width:42px;min-height:42px}
 .app-settings{position:fixed;z-index:40;top:86px;inset-inline-end:18px;width:min(380px,calc(100vw - 36px));padding:18px;background:var(--panel);color:var(--white);border:1px solid rgba(46,230,168,.4);border-radius:16px;box-shadow:var(--shadow-lg)}
@@ -266,7 +265,7 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 }
 @media(min-width:761px){.mobile-dock{display:none}}
 
-/* ---------- Light appearance (existing theme hooks, token-driven) ---------- */
+/* Light appearance */
 html[data-theme="light"]{
   color-scheme:light;
   --navy:#edf2f5;--bg-2:#e2eaee;--panel:#ffffff;--panel-2:#f4f8fa;--panel-3:#ffffff;--field:#ffffff;
@@ -291,7 +290,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
   html[data-theme="system"]{--gold:#a87b14;--text:#0d2233;--surface-muted:#dde7ec;--panel-soft:rgba(13,34,51,.04)}
 }
 
-/* ITERATION 35: mobile performance and accessibility refinements. */
+/* Iteration 35: mobile/a11y */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
@@ -311,7 +310,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
   }
 }
 
-/* ITERATION 49: team logos and the league news section. */
+/* Iteration 49: logos + news */
 .team-logo {
   width: 26px;
   height: 26px;
@@ -372,7 +371,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
   line-height: 1.5;
 }
 
-/* ---------- Phase 8: install experience (banner + iOS sheet) ---------- */
+/* Phase 8: install experience */
 .install-banner{position:fixed;z-index:45;inset-inline:14px;bottom:14px;display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid rgba(46,230,168,.45);border-radius:16px;box-shadow:var(--shadow-lg);padding:12px 14px;color:var(--white)}
 .install-banner[hidden]{display:none}
 .install-banner img{border-radius:10px;flex:none}
@@ -389,7 +388,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 #ios-install-close{background:var(--green);color:var(--green-ink);border-color:transparent;font-weight:800;width:100%;min-height:44px}
 @media(max-width:760px){.install-banner{bottom:calc(86px + env(safe-area-inset-bottom))}}
 
-/* Phase 9: monetization test machinery (MONETIZATION_MODE=test only). */
+/* Phase 9: monetization test machinery */
 .ad-slot{display:flex;align-items:center;justify-content:center;gap:10px;min-height:96px;margin:14px auto;max-width:880px;padding:14px;border:1.5px dashed var(--line-strong);border-radius:14px;background:var(--panel-soft,rgba(255,255,255,.03));color:var(--muted);text-align:center}
 .ad-slot-tag{font-size:11px;font-weight:800;letter-spacing:.08em;border:1px solid var(--line-strong);border-radius:999px;padding:2px 9px;color:var(--muted)}
 .ad-slot-label{font-size:13.5px}
@@ -397,7 +396,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .premium-panel h3{margin:0 0 8px}
 .premium-panel button{margin-inline-end:8px}
 
-/* Iteration 52: grouped match feed (sticky tabs, league groups, live strip). */
+/* Iteration 52: grouped match feed. */
 .feed{display:flex;flex-direction:column;gap:18px}
 .feed-tabs{position:sticky;top:76px;z-index:19;display:flex;gap:8px;overflow-x:auto;padding:10px 2px;background:var(--header-bg);backdrop-filter:blur(10px);scrollbar-width:none}
 .feed-tabs::-webkit-scrollbar{display:none}
@@ -447,7 +446,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 #feed-sentinel{height:1px}
 .skeleton-groups{display:flex;flex-direction:column;gap:18px}
 .skeleton-group{padding:16px 18px}
-/* Phase 6: freshness badges, friendly error states, retry buttons */
+/* Phase 6: freshness + error states */
 .freshness{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin-inline-start:8px;vertical-align:middle}
 .freshness.is-stale{color:var(--amber);border-color:rgba(255,182,72,.45);background:rgba(255,182,72,.08)}
 .state.is-stale{color:var(--amber)}
@@ -510,7 +509,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .card--flat{background:var(--panel);box-shadow:none}
 .card--gold{border-color:rgba(233,180,76,.45)}
 
-/* Stage 3: home view (views/home.js) — composed landing sections. */
+/* Stage 3: home view */
 .home{padding-top:38px;background:var(--bg-2)}
 .home-block{margin-bottom:36px}
 .home-block:last-child{margin-bottom:0}
@@ -530,3 +529,34 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .buzz-counts{white-space:nowrap;color:var(--muted);font-size:12.5px}
 .buzz-counts b{color:var(--white);font-size:14px}
 @media(max-width:760px){.home{padding-top:28px}.home-block{margin-bottom:28px}}
+
+/* Stage 4: feed filters + match centre */
+.feed-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:2px 0 4px}
+.feed-filters input,.feed-filters select{min-height:44px;background:var(--field);color:var(--white);border:1px solid var(--line-strong);border-radius:10px;padding:10px;font:inherit;font-size:14px}
+.feed-filters input{flex:1;min-width:160px}
+.feed-filters select{max-width:230px}
+.md-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:center;margin:16px 0 4px}
+.md-team{display:flex;flex-direction:column;align-items:center;gap:7px;flex:1;font-weight:800;font-size:15px}
+.md-team .team-logo{width:46px;height:46px;font-size:20px}
+.md-centre{flex:none;padding-top:2px}
+.md-score{font-size:clamp(28px,5vw,40px);font-weight:800;color:var(--green);white-space:nowrap;line-height:1.1}
+.md-status{color:var(--muted);font-size:13px;margin-top:4px}
+.md-status.is-live{color:var(--live);font-weight:700}
+.md-facts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
+.md-actions{display:flex;justify-content:center;margin-top:10px}
+.md-tabs{margin:16px 0 4px}
+.md-panel{margin-top:12px}
+.md-panel>section{padding:16px;background:var(--panel);border-radius:10px}
+.md-panel h5{margin:10px 0 6px;font-size:13.5px;color:var(--muted)}
+.evt-icon{flex:none;width:24px;text-align:center}
+.evt-main{flex:1}
+.sub-on{color:var(--green);font-weight:700}
+.sub-off{color:var(--live);font-weight:700}
+.lineup-team{margin-bottom:20px}
+.lineup-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 22px}
+.lineup-player{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.lineup-player .num{flex:none;width:24px;color:var(--gold);font-weight:800}
+.lineup-player .pos{margin-inline-start:auto;color:var(--muted);font-size:12px;flex:none}
+.sub-flag{flex:none;font-size:12px}
+.md-stat-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px}
+.md-panel tr.is-team td{background:var(--green-soft);font-weight:700}

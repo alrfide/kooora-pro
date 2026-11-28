@@ -21,12 +21,15 @@ hi:{matches:'मैच',leagues:'प्रतियोगिताएँ',about:
 /* Iteration 52 feed vocabulary (en+ar complete; others fall back via t()). */
 Object.assign(dict.en,{tabAll:'All',tabLive:'Live',tabToday:'Today',tabUpcoming:'Upcoming',tabResults:'Results',liveNow:'Live now',matchCentreBtn:'Match centre',matchesWord:'matches',sourceWord:'Source',cachedWord:'Cached',loadingMatches:'Loading match data…',unableLoad:'Unable to load matches',timedOut:'Request timed out',showingSaved:'Showing saved matches',minOld:'min old',refreshFailed:'Refresh failed',offlineWord:'Offline',loadMore:'Load more matches',loadingMore:'Loading…',noMatches:'No matches returned by provider.',noMatchesFilter:'No matches in this view yet.',streamInterrupted:'Live update connection interrupted; reconnecting…',stNS:'Not started',stFT:'Full time',stHT:'Half time',st1H:'1st half',st2H:'2nd half',stLIVE:'Live',stPST:'Postponed',stCANC:'Cancelled',stABD:'Abandoned',stAET:'After extra time',stPEN:'Penalties',stET:'Extra time',stBT:'Break time',demoBadge:'DEMO',mdLoading:'Loading match centre and stored head-to-head history…',mdTitle:'MATCH CENTRE',close:'Close',eventsTitle:'Match events',noEvents:'No stored event data for this match.',h2hTitle:'Head-to-head',winsWord:'wins',drawsWord:'draws',h2hSample:'{a} completed results in a sample of {b} stored matches.',noH2H:'No earlier meetings are stored.',assistWord:'Assist',lineupsTitle:'Lineups & formations',formationNA:'Formation not supplied',noPlayers:'No player list supplied',unknownName:'Unknown',noLineups:'No verified lineups imported.',statsTitle:'Team statistics',noStatsSupplied:'No statistics supplied',noTeamStats:'No verified team statistics imported.',shotMapTitle:'Shot map',noShots:'No shot coordinates supplied by the data source.',ratingsTitle:'Player ratings',noRatings:'No verified player ratings imported.',playerFallback:'Player',analyticsTitle:'MATCH ANALYTICS · PERSISTED DATA ONLY',estXg:'est. xG',scoredWord:'scored',modelWord:'model',backtestWord:'backtest MAE',teamMatchesWord:'team-matches',timelineNote:'Timeline: real recorded events only (green goals · yellow/red cards · grey substitutions).',broadcastGuide:'Broadcast guide',commentatorWord:'Commentator',playerProfile:'PLAYER PROFILE',loadingProfile:'Loading player profile…',appsWord:'appearances',startsWord:'starts',goalsWord:'goals',assistsWord:'assists',yellowWord:'yellow',redWord:'red',playerCoverage:'Player data persisted for {a} of {b} finished matches.',notSupplied:'Not supplied by this source',calLoading:'Loading fixtures…',calEmpty:'No fixtures stored in this date range.',calPick:'Choose a date range to browse stored fixtures.',newsUnavailable:'News is unavailable right now.',storiesWord:'stories',notifUnsupported:'This browser does not support notifications.',notifDenied:'Browser notifications were not enabled.',pushSaved:'Push subscription saved. Delivery still requires the server VAPID sender to be configured.',pushEnabledOpen:'Browser alerts enabled while KOOORA PRO is open. Background push needs VAPID sender configuration.',dockMatches:'Matches',dockCalendar:'Calendar',dockExplore:'Explore',dockMine:'My KOOORA',collapseWord:'Collapse league',expandWord:'Expand league',leaguePageWord:'League page'});
 Object.assign(dict.ar,{tabAll:'الكل',tabLive:'مباشر',tabToday:'اليوم',tabUpcoming:'القادم',tabResults:'النتائج',liveNow:'مباشر الآن',matchCentreBtn:'مركز المباراة',matchesWord:'مباراة',sourceWord:'المصدر',cachedWord:'نسخة محفوظة',loadingMatches:'جارٍ تحميل بيانات المباريات…',unableLoad:'تعذر تحميل المباريات',timedOut:'انتهت مهلة الطلب',showingSaved:'عرض المباريات المحفوظة',minOld:'دقيقة',refreshFailed:'فشل التحديث',offlineWord:'غير متصل',loadMore:'تحميل المزيد من المباريات',loadingMore:'جارٍ التحميل…',noMatches:'لا توجد مباريات متاحة من المزود حالياً.',noMatchesFilter:'لا توجد مباريات في هذا العرض بعد.',streamInterrupted:'انقطع اتصال التحديث المباشر؛ إعادة الاتصال…',stNS:'لم تبدأ',stFT:'انتهت',stHT:'بين الشوطين',st1H:'الشوط الأول',st2H:'الشوط الثاني',stLIVE:'مباشر',stPST:'مؤجلة',stCANC:'ملغاة',stABD:'موقوفة',stAET:'بعد الوقت الإضافي',stPEN:'ركلات ترجيح',stET:'وقت إضافي',stBT:'استراحة',demoBadge:'تجريبي',mdLoading:'جارٍ تحميل مركز المباراة وسجل المواجهات المحفوظة…',mdTitle:'مركز المباراة',close:'إغلاق',eventsTitle:'أحداث المباراة',noEvents:'لا توجد أحداث محفوظة لهذه المباراة.',h2hTitle:'المواجهات المباشرة',winsWord:'انتصارات',drawsWord:'تعادلات',h2hSample:'{a} نتيجة مكتملة ضمن عينة من {b} مباراة محفوظة.',noH2H:'لا توجد مواجهات سابقة محفوظة.',assistWord:'صناعة',lineupsTitle:'التشكيلات والخطط',formationNA:'الخطة غير متوفرة',noPlayers:'لا توجد قائمة لاعبين',unknownName:'غير معروف',noLineups:'لا توجد تشكيلات موثقة مستوردة.',statsTitle:'إحصائيات الفريقين',noStatsSupplied:'لا توجد إحصائيات',noTeamStats:'لا توجد إحصائيات موثقة مستوردة.',shotMapTitle:'خريطة التسديدات',noShots:'لا توجد إحداثيات تسديد من مصدر البيانات.',ratingsTitle:'تقييمات اللاعبين',noRatings:'لا توجد تقييمات لاعبين موثقة.',playerFallback:'لاعب',analyticsTitle:'تحليلات المباراة · بيانات محفوظة فقط',estXg:'xG تقديري',scoredWord:'سجل',modelWord:'النموذج',backtestWord:'خطأ الاختبار الرجعي MAE',teamMatchesWord:'مباراة-فريق',timelineNote:'الخط الزمني: أحداث حقيقية مسجلة فقط (أخضر أهداف · أصفر/أحمر بطاقات · رمادي تبديلات).',broadcastGuide:'دليل البث',commentatorWord:'المعلق',playerProfile:'ملف اللاعب',loadingProfile:'جارٍ تحميل ملف اللاعب…',appsWord:'مشاركة',startsWord:'أساسي',goalsWord:'أهداف',assistsWord:'صناعة',yellowWord:'إنذار',redWord:'طرد',playerCoverage:'بيانات اللاعب محفوظة لـ{a} من أصل {b} مباراة منتهية.',notSupplied:'غير متوفر من هذا المصدر',calLoading:'جارٍ تحميل المباريات…',calEmpty:'لا توجد مباريات محفوظة في هذا النطاق.',calPick:'اختر نطاق تاريخ لتصفح المباريات المحفوظة.',newsUnavailable:'الأخبار غير متاحة حالياً.',storiesWord:'خبرًا',notifUnsupported:'هذا المتصفح لا يدعم الإشعارات.',notifDenied:'لم يتم تفعيل إشعارات المتصفح.',pushSaved:'تم حفظ اشتراك الإشعارات — يتطلب الإرسال الخلفي إعداد مرسل VAPID على الخادم.',pushEnabledOpen:'تم تفعيل تنبيهات المتصفح أثناء فتح كووورة برو. الإشعارات الخلفية تتطلب إعداد VAPID.',dockMatches:'المباريات',dockCalendar:'التقويم',dockExplore:'استكشف',dockMine:'حسابي',collapseWord:'طي البطولة',expandWord:'توسيع البطولة',leaguePageWord:'صفحة البطولة'});
+Object.assign(dict.en,{tabYesterday:'Yesterday',tabTomorrow:'Tomorrow',feedSearchPh:'Search teams…',feedAllLeagues:'All leagues',feedAllCountries:'All countries',feedClear:'Clear filters'});
+Object.assign(dict.ar,{tabYesterday:'أمس',tabTomorrow:'غداً',feedSearchPh:'ابحث عن فريق…',feedAllLeagues:'كل البطولات',feedAllCountries:'كل الدول',feedClear:'مسح المرشحات'});
 /* Phase 6: freshness, error/retry and Elo vocabulary (en+ar complete). */
 Object.assign(dict.en,{updatedWord:'Last updated',staleWord:'Stale — refreshing in the background',retryWord:'Retry',loadErrorWord:'Something went wrong while loading this section.',statsLoading:'Loading stored statistics…',newsLoading:'Loading news…',calError:'Could not load fixtures for this range.',generatedWord:'Generated',eloTitle:'Team Elo ratings & model comparison',eloNote:'Elo ratings are computed locally from stored completed results only — no external rating feed is used. The comparison scores every model on exactly the same walk-forward test matches, so the numbers are directly comparable.',eloLoadBtn:'Load Elo ratings & compare models',eloIdle:'Press the button to compute ratings from stored history.',eloLoading:'Computing Elo ratings from stored results…',eloEmpty:'Not enough stored completed results for Elo ratings yet.',eloAsOf:'Ratings as of',eloTeamsWord:'teams',compareTitle:'Model comparison — same test matches',accuracyWord:'Accuracy',brierWord:'Brier',logLossWord:'Log loss',testMatchesWord:'Test matches',eloError:'Elo ratings are unavailable right now.',hubError:'Could not load this club page.',teamWord:'Team',ratingWord:'Elo rating'});
 Object.assign(dict.ar,{updatedWord:'آخر تحديث',staleWord:'بيانات قديمة — جارٍ التحديث في الخلفية',retryWord:'إعادة المحاولة',loadErrorWord:'حدث خطأ أثناء تحميل هذا القسم.',statsLoading:'جارٍ تحميل الإحصائيات المحفوظة…',newsLoading:'جارٍ تحميل الأخبار…',calError:'تعذر تحميل مباريات هذا النطاق.',generatedWord:'أُنشئت',eloTitle:'تصنيف Elo للفرق ومقارنة النماذج',eloNote:'يُحسب تصنيف Elo محلياً من النتائج المكتملة المحفوظة فقط — لا يُستخدم أي مصدر تصنيف خارجي. وتُقيَّم كل النماذج على نفس مباريات الاختبار المتسلسلة زمنياً، لذا الأرقام قابلة للمقارنة مباشرة.',eloLoadBtn:'عرض تصنيف Elo ومقارنة النماذج',eloIdle:'اضغط الزر لحساب التصنيف من السجل المحفوظ.',eloLoading:'جارٍ حساب تصنيف Elo من النتائج المحفوظة…',eloEmpty:'لا توجد نتائج مكتملة محفوظة كافية لحساب تصنيف Elo بعد.',eloAsOf:'التصنيف حتى',eloTeamsWord:'فريقاً',compareTitle:'مقارنة النماذج — نفس مباريات الاختبار',accuracyWord:'الدقة',brierWord:'برير',logLossWord:'خسارة لوغاريتمية',testMatchesWord:'مباريات الاختبار',eloError:'تصنيف Elo غير متاح حالياً.',hubError:'تعذر تحميل صفحة هذا النادي.',teamWord:'الفريق',ratingWord:'تصنيف Elo'});
 /* Iteration 52: last payloads stay in memory so a language switch re-renders instantly. */
 let currentLang='en',feedData=null,lastCalendarData=null,lastNewsData=null;
 let feedFilter='all',feedPage=1,feedMoreBusy=false;
+let feedLeague='',feedCountry='',feedQuery='';const feedDayCache={};
 const collapsedLeagues=new Set();
 let teamsAr=null,teamsArPending=null;
 let homeModuleRequested=false;
@@ -45,7 +48,18 @@ function leagueKeyOf(m){if(!m)return 'other';if(m.espn_slug&&LEAGUE_NAMES[m.espn
 function leagueSlugFor(name){const s=String(name||'').toLowerCase().split('').map(ch=>/[\p{L}\p{N}_-]/u.test(ch)?ch:'-').join('').replace(/-{2,}/g,'-').replace(/^-+|-+$/g,'');return s||'x';}
 function localDayStr(d){const x=new Date(d);if(isNaN(x))return '';return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');}
 function matchSort(a,b){const la=isLiveMatch(a)?0:1,lb=isLiveMatch(b)?0:1;if(la!==lb)return la-lb;const ka=String(a.kickoff||''),kb=String(b.kickoff||'');if(ka!==kb)return ka<kb?-1:1;return String(a.id).localeCompare(String(b.id));}
-function filterMatches(items,filter,todayStr){if(filter==='live')return items.filter(isLiveMatch);if(filter==='results')return items.filter(isFinishedMatch);if(filter==='today')return items.filter(m=>localDayStr(m.kickoff)===todayStr);if(filter==='upcoming')return items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m));return items.slice();}
+function dayOffsetStr(todayStr,delta){const d=new Date(todayStr+'T12:00:00');if(isNaN(d))return todayStr;d.setDate(d.getDate()+delta);return localDayStr(d);}
+const DAY_FILTERS={yesterday:-1,today:0,tomorrow:1};
+function filterMatches(items,filter,todayStr){if(filter==='live')return items.filter(isLiveMatch);if(filter==='results')return items.filter(isFinishedMatch);if(filter==='today')return items.filter(m=>localDayStr(m.kickoff)===todayStr);if(filter==='yesterday'||filter==='tomorrow'){const target=dayOffsetStr(todayStr,DAY_FILTERS[filter]);return items.filter(m=>localDayStr(m.kickoff)===target);}if(filter==='upcoming')return items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m));return items.slice();}
+/* Stage 4: day tabs read the full stored day via /api/matches?from&to —
+   the paginated feed window alone cannot guarantee yesterday/tomorrow. */
+async function ensureDayFeed(dateStr){if(feedDayCache[dateStr]!==undefined)return;feedDayCache[dateStr]='loading';try{const r=await fetch(`/api/matches?from=${dateStr}&to=${dateStr}&limit=250`,{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'API '+r.status);feedDayCache[dateStr]=Array.isArray(d.items)?d.items:[];}catch(_){feedDayCache[dateStr]='error';}if(feedData)renderFeed();}
+retryActions.dayFeed=()=>{if(DAY_FILTERS[feedFilter]===undefined)return;delete feedDayCache[dayOffsetStr(localDayStr(new Date()),DAY_FILTERS[feedFilter])];renderFeed();};
+function applyFeedFilters(list){let out=list;if(feedLeague)out=out.filter(m=>leagueKeyOf(m)===feedLeague);if(feedCountry)out=out.filter(m=>(m.country||'')===feedCountry);if(feedQuery)out=out.filter(m=>((m.home||'')+' '+(m.away||'')).toLowerCase().includes(feedQuery)||(teamName(m.home)+' '+teamName(m.away)).toLowerCase().includes(feedQuery));return out;}
+function populateFeedFilters(list){const lsel=document.querySelector('#feed-league'),csel=document.querySelector('#feed-country');if(lsel){const groups=groupMatches(list,currentLang);const sig=groups.map(g=>g.key).join('|');if(lsel.dataset.sig!==sig){lsel.dataset.sig=sig;lsel.innerHTML=`<option value="">${esc(t('feedAllLeagues'))}</option>`+groups.map(g=>`<option value="${esc(g.key)}">${esc(leagueName(g.items[0]))}</option>`).join('');}lsel.value=groups.some(g=>g.key===feedLeague)?feedLeague:'';feedLeague=lsel.value;}
+ if(csel){const countries=[...new Set(list.map(m=>m.country).filter(Boolean))].sort();const sig=countries.join('|');if(csel.dataset.sig!==sig){csel.dataset.sig=sig;csel.innerHTML=`<option value="">${esc(t('feedAllCountries'))}</option>`+countries.map(c=>`<option value="${esc(c)}">${esc(countryName({country:c}))}</option>`).join('');}csel.value=countries.includes(feedCountry)?feedCountry:'';feedCountry=csel.value;}
+ const s=document.querySelector('#feed-search');if(s){s.placeholder=t('feedSearchPh');if(s.value!==feedQuery)s.value=feedQuery;}
+ const clear=document.querySelector('#feed-clear');if(clear)clear.hidden=!(feedLeague||feedCountry||feedQuery);}
 function groupMatches(items,lang){const groups=new Map();for(const m of items){const k=leagueKeyOf(m);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(m);}const prio=lang==='ar'?LEAGUE_PRIORITY_AR:LEAGUE_PRIORITY_DEFAULT;const rank=k=>{const i=prio.indexOf(k);return i<0?prio.length:i;};const arr=[...groups.entries()].map(([key,list])=>({key,items:list.slice().sort(matchSort),live:list.some(isLiveMatch)}));arr.sort((a,b)=>((b.live?1:0)-(a.live?1:0))||(rank(a.key)-rank(b.key))||String(a.key).localeCompare(String(b.key)));return arr;}
 /*__/PURE__*/
 const tr=(key)=>t(key);
@@ -54,7 +68,7 @@ function teamName(name){if(currentLang==='ar'&&teamsAr&&name&&teamsAr[name])retu
 function leagueName(m){const key=m?leagueKeyOf(m):null;const e=key&&LEAGUE_NAMES[key];if(e)return currentLang==='ar'?(e.ar||e.en):e.en;return (m&&m.league)||'';}
 function countryName(m){if(currentLang==='ar'&&m&&m.country)return COUNTRY_AR[m.country]||m.country;return (m&&m.country)||'';}
 function ensureTeamsAr(){if(currentLang!=='ar'||teamsAr||teamsArPending)return;teamsArPending=fetch('/teams-ar.json').then(r=>r.ok?r.json():null).then(d=>{if(d&&typeof d==='object'){teamsAr=d;if(feedData){renderFeed();renderHome();}}}).catch(()=>{});}
-function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();}
+function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();if(window.KoooraMatch)window.KoooraMatch.refresh();}
 
 const select=document.querySelector('#language');langs.forEach(l=>{let o=document.createElement('option');o.value=l;o.textContent=names[l];select.append(o)});
 function setLang(l){if(!langs.includes(l))l='en';currentLang=l;localStorage.setItem('kooora-lang',l);select.value=l;document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';const d=dict[l]||dict.en;document.querySelectorAll('[data-i]').forEach(e=>{const v=d[e.dataset.i]??dict.en[e.dataset.i];if(v!=null)e.innerHTML=v;});ensureTeamsAr();rerenderDynamic();}
@@ -69,13 +83,13 @@ const GROUP_CHUNK=3;
 let renderedGroups=[],renderedGroupCount=0,groupObserver=null;
 function groupHtml(g,locale){const collapsed=collapsedLeagues.has(g.key);const slug=leagueSlugFor(leagueName({espn_slug:g.key,league:g.items[0]&&g.items[0].league}));return `<section class="league-group${collapsed?' is-collapsed':''}" data-group="${esc(g.key)}"><header class="league-head"><button class="league-toggle" data-collapse="${esc(g.key)}" aria-expanded="${collapsed?'false':'true'}" aria-label="${esc(collapsed?t('expandWord'):t('collapseWord'))}"><span class="league-name">${esc(leagueName(g.items[0]))}</span>${g.live?'<span class="live-dot" aria-hidden="true"></span>':''}<span class="league-count">${g.items.length}</span><span class="league-chev" aria-hidden="true">${collapsed?'▸':'▾'}</span></button><a class="league-link" href="/league/${esc(slug)}" aria-label="${esc(t('leaguePageWord'))}">↗</a></header><div class="league-rows">${g.items.map(m=>rowHtml(m,locale)).join('')}</div></section>`;}
 function renderLeagueList(groups){const el=document.querySelector('#league-list');if(!el)return;el.innerHTML=groups.map(g=>{const m=g.items[0];const slug=leagueSlugFor(leagueName(m));return `<li><a href="/league/${esc(slug)}"><strong>${esc(leagueName(m))}</strong><span>${esc(countryName(m))} · ${g.items.length}</span></a></li>`;}).join('');}
-function renderFeed(){const cards=document.querySelector('#cards');if(!cards||!feedData)return;const locale=currentLang==='ar'?'ar':(document.documentElement.lang||'en');const items=Array.isArray(feedData.items)?feedData.items:[];const today=localDayStr(new Date());const counts={all:items.length,live:items.filter(isLiveMatch).length,today:items.filter(m=>localDayStr(m.kickoff)===today).length,upcoming:items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m)).length,results:items.filter(isFinishedMatch).length};document.querySelectorAll('#feed-tabs [data-count]').forEach(el=>{el.textContent=counts[el.dataset.count]??'';});document.querySelectorAll('#feed-tabs .feed-tab').forEach(b=>{const on=b.dataset.filter===feedFilter;b.classList.toggle('is-active',on);b.setAttribute('aria-selected',on?'true':'false');});const filtered=filterMatches(items,feedFilter,today);const stateEl=document.querySelector('#state');if(stateEl){stateEl.textContent=`${filtered.length} ${t('matchesWord')}${feedFilter!=='all'?' / '+items.length:''} · ${t('sourceWord')}: ${feedData.source||''}${feedData.stale?' · '+t('staleWord'):''}`;stateEl.classList.toggle('is-stale',!!feedData.stale);}const liveItems=items.filter(isLiveMatch);renderedGroups=groupMatches(filtered,currentLang);renderedGroupCount=0;if(groupObserver){groupObserver.disconnect();groupObserver=null;}if(!items.length){cards.innerHTML=`<p class="feed-empty">${esc(t('noMatches'))}</p>`;}
- else if(!filtered.length){cards.innerHTML=(feedFilter==='all'?liveStripHtml(liveItems,locale):'')+`<p class="feed-empty">${esc(t('noMatchesFilter'))}</p>`;}
+function renderFeed(){const cards=document.querySelector('#cards');if(!cards||!feedData)return;const locale=currentLang==='ar'?'ar':(document.documentElement.lang||'en');const items=Array.isArray(feedData.items)?feedData.items:[];const today=localDayStr(new Date());const dayDelta=DAY_FILTERS[feedFilter];const dayStr=dayDelta===undefined?null:dayOffsetStr(today,dayDelta);const dayCache=dayStr?feedDayCache[dayStr]:undefined;let srcItems=items;if(dayStr){if(Array.isArray(dayCache))srcItems=dayCache;else if(dayCache===undefined)ensureDayFeed(dayStr);}populateFeedFilters(srcItems);const dayCount=delta=>{const c=feedDayCache[dayOffsetStr(today,delta)];return Array.isArray(c)?c.length:'';};const dc0=dayCount(0);const counts={all:items.length,live:items.filter(isLiveMatch).length,today:dc0!==''?dc0:items.filter(m=>localDayStr(m.kickoff)===today).length,yesterday:dayCount(-1),tomorrow:dayCount(1),upcoming:items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m)).length,results:items.filter(isFinishedMatch).length};document.querySelectorAll('#feed-tabs [data-count]').forEach(el=>{el.textContent=counts[el.dataset.count]??'';});document.querySelectorAll('#feed-tabs .feed-tab').forEach(b=>{const on=b.dataset.filter===feedFilter;b.classList.toggle('is-active',on);b.setAttribute('aria-selected',on?'true':'false');});const filtered=applyFeedFilters(filterMatches(srcItems,feedFilter,today));const stateEl=document.querySelector('#state');if(stateEl){stateEl.textContent=`${filtered.length} ${t('matchesWord')}${feedFilter!=='all'?' / '+srcItems.length:''} · ${t('sourceWord')}: ${feedData.source||''}${feedData.stale?' · '+t('staleWord'):''}`;stateEl.classList.toggle('is-stale',!!feedData.stale);}const liveItems=items.filter(isLiveMatch);renderedGroups=groupMatches(filtered,currentLang);renderedGroupCount=0;if(groupObserver){groupObserver.disconnect();groupObserver=null;}if(dayCache==='error'){cards.innerHTML=errorStateHtml('','dayFeed');}
+ else if(!filtered.length){cards.innerHTML=(feedFilter==='all'?liveStripHtml(liveItems,locale):'')+`<p class="feed-empty">${esc(t(!items.length&&!srcItems.length?'noMatches':'noMatchesFilter'))}</p>`;}
  else{cards.innerHTML=(feedFilter==='all'?liveStripHtml(liveItems,locale):'')+'<div id="feed-groups"></div><div id="feed-sentinel" aria-hidden="true"></div>';showMoreGroups(true);observeSentinel();}
  renderLeagueList(groupMatches(items,currentLang));updateMoreButton();}
 function showMoreGroups(reset){const host=document.querySelector('#feed-groups');if(!host)return;const locale=currentLang==='ar'?'ar':(document.documentElement.lang||'en');const end=Math.min(renderedGroups.length,renderedGroupCount+GROUP_CHUNK);const slice=renderedGroups.slice(renderedGroupCount,end);if(slice.length)host.insertAdjacentHTML('beforeend',slice.map(g=>groupHtml(g,locale)).join(''));renderedGroupCount=end;}
 function observeSentinel(){const s=document.querySelector('#feed-sentinel');if(!s)return;if(!('IntersectionObserver' in window)){while(renderedGroupCount<renderedGroups.length)showMoreGroups();return;}groupObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){showMoreGroups();if(renderedGroupCount>=renderedGroups.length&&groupObserver){groupObserver.disconnect();groupObserver=null;}}},{rootMargin:'600px 0px'});groupObserver.observe(s);}
-function updateMoreButton(){const btn=document.querySelector('#feed-more');if(!btn||!feedData)return;const total=feedData.pagination&&feedData.pagination.total;const loaded=(feedData.items||[]).length;btn.hidden=!(total&&loaded<total)||feedMoreBusy;btn.textContent=feedMoreBusy?t('loadingMore'):t('loadMore');}
+function updateMoreButton(){const btn=document.querySelector('#feed-more');if(!btn||!feedData)return;const total=feedData.pagination&&feedData.pagination.total;const loaded=(feedData.items||[]).length;btn.hidden=!(total&&loaded<total)||feedMoreBusy||DAY_FILTERS[feedFilter]!==undefined;btn.textContent=feedMoreBusy?t('loadingMore'):t('loadMore');}
 async function loadMoreMatches(){if(feedMoreBusy||!feedData)return;const total=feedData.pagination&&feedData.pagination.total;if(!total||feedData.items.length>=total)return;feedMoreBusy=true;updateMoreButton();try{const next=feedPage+1;const r=await fetch(`/api/matches?limit=${FEED_PAGE_SIZE}&page=${next}`,{cache:'no-store'});if(!r.ok)throw Error('API '+r.status);const data=await r.json();const seen=new Set(feedData.items.map(m=>m.id));for(const m of data.items||[])if(!seen.has(m.id)){feedData.items.push(m);seen.add(m.id);}feedData.pagination=data.pagination;feedPage=next;feedMoreBusy=false;renderFeed();}catch(_){feedMoreBusy=false;updateMoreButton();}}
 function feedSetData(data){feedData=data;renderFeed();renderHome();}
 /* Stage 3: the home view is a lazily loaded module (views/home.js).
@@ -134,6 +148,10 @@ async function load(options={}){
 }
 document.querySelector('#refresh').addEventListener('click',()=>load({force:true}));
 document.querySelectorAll('#feed-tabs .feed-tab').forEach(b=>b.addEventListener('click',()=>{if(feedFilter!==b.dataset.filter){feedFilter=b.dataset.filter;renderFeed();}}));
+document.querySelector('#feed-league')?.addEventListener('change',e=>{feedLeague=e.target.value;renderFeed();});
+document.querySelector('#feed-country')?.addEventListener('change',e=>{feedCountry=e.target.value;renderFeed();});
+document.querySelector('#feed-search')?.addEventListener('input',e=>{feedQuery=e.target.value.trim().toLowerCase();renderFeed();});
+document.querySelector('#feed-clear')?.addEventListener('click',()=>{feedLeague='';feedCountry='';feedQuery='';renderFeed();});
 const feedMoreBtn=document.querySelector('#feed-more');if(feedMoreBtn)feedMoreBtn.addEventListener('click',loadMoreMatches);
 document.querySelector('#cards').addEventListener('click',event=>{const toggle=event.target.closest('[data-collapse]');if(!toggle)return;const key=toggle.dataset.collapse;if(collapsedLeagues.has(key))collapsedLeagues.delete(key);else collapsedLeagues.add(key);const group=toggle.closest('.league-group');if(group){const collapsed=collapsedLeagues.has(key);group.classList.toggle('is-collapsed',collapsed);toggle.setAttribute('aria-expanded',collapsed?'false':'true');toggle.setAttribute('aria-label',collapsed?t('expandWord'):t('collapseWord'));const chev=toggle.querySelector('.league-chev');if(chev)chev.textContent=collapsed?'▸':'▾';}});
 document.querySelector('#year').textContent=new Date().getFullYear();
@@ -156,20 +174,24 @@ window.addEventListener('online',()=>load({force:true}));
 window.addEventListener('storage',event=>{if(event.key==='kooora-data-saver')scheduleMatchRefresh();});
 const matchDetail=document.querySelector('#match-detail');
 let lastMatchId='';
-retryActions.match=()=>{if(!lastMatchId)return;const btn=document.querySelector(`#cards [data-match-id="${CSS.escape(lastMatchId)}"]`);if(btn)btn.click();};
-document.querySelector('#cards').addEventListener('click',async event=>{const button=event.target.closest('[data-match-id]');if(!button)return;const id=button.dataset.matchId;lastMatchId=id;matchDetail.hidden=false;matchDetail.innerHTML=`<p class="state">${esc(t('mdLoading'))}</p>`+linesSkeletonHtml(2);try{const [matchResponse,h2hResponse,centerResponse]=await Promise.all([fetch('/api/matches/'+encodeURIComponent(id)),fetch('/api/matches/'+encodeURIComponent(id)+'/h2h'),fetch('/api/matches/'+encodeURIComponent(id)+'/center')]);const [matchData,h2h,center]=await Promise.all([matchResponse.json(),h2hResponse.json(),centerResponse.json()]);if(!matchResponse.ok||!h2hResponse.ok||!centerResponse.ok)throw Error(matchData.error||h2h.error||center.error||'Match centre unavailable');const m=matchData.item;const timeline=center.timeline||m.events||[];matchDetail.innerHTML=`<div class="match-detail-head"><div><div class="eyebrow">${esc(t('mdTitle'))}${m.demo?' · '+esc(t('demoBadge')):''}</div><h3>${m.home_logo?`<img class="team-logo" src="${esc(m.home_logo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}${esc(teamName(m.home))} <b>${m.home_score??'–'} : ${m.away_score??'–'}</b> ${esc(teamName(m.away))}${m.away_logo?`<img class="team-logo" src="${esc(m.away_logo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}</h3><small>${esc(leagueName(m))} · ${esc(label(m.status))} · ${esc(m.kickoff||'')}${center.venue?` · ${esc(center.venue.name||'')}`:''}</small></div><button type="button" id="match-detail-close">${esc(t('close'))}</button></div><div class="match-detail-grid"><section><h4>${esc(t('eventsTitle'))}</h4>${timeline.length?timeline.map(e=>`<div class="match-event"><b>${e.minute==null?'—':esc(e.minute)+"′"}</b><span>${esc(e.type)} · ${esc(e.player||'')}${e.assist?` · ${esc(t('assistWord'))}: ${esc(e.assist)}`:''}</span><small>${esc(teamName(e.team||''))}</small></div>`).join(''):`<p>${esc(t('noEvents'))}</p>`}</section><section><h4>${esc(t('h2hTitle'))}</h4><p class="h2h-score"><b>${esc(h2h.summary.home_team_wins)}</b> ${esc(t('winsWord'))} · <b>${esc(h2h.summary.draws)}</b> ${esc(t('drawsWord'))} · <b>${esc(h2h.summary.away_team_wins)}</b> ${esc(t('winsWord'))}</p><small>${esc(t('h2hSample').replace('{a}',esc(h2h.completed_matches)).replace('{b}',esc(h2h.sample_size)))}</small>${h2h.recent.length?h2h.recent.map(x=>`<div class="match-event"><span>${esc(teamName(x.home))} <b>${x.home_score??'–'} : ${x.away_score??'–'}</b> ${esc(teamName(x.away))}</span><small>${esc(x.kickoff||'')} · ${esc(label(x.status))}</small></div>`).join(''):`<p>${esc(t('noH2H'))}</p>`}<small>${esc(h2h.note)}</small></section></div><div class="match-detail-grid"><section><h4>${esc(t('lineupsTitle'))}</h4>${center.lineups?.length?center.lineups.map(x=>`<div class="detail-source"><b>${esc(teamName(x.team))}</b> · ${esc(x.formation||t('formationNA'))} · ${esc(x.source)}<div>${(x.players||[]).map(p=>`<button type="button" class="player-link" data-player-link data-player="${esc(p.name||'')}" data-team="${esc(x.team||'')}">${esc(p.number??'')} ${esc(p.name||t('unknownName'))}</button> (${esc(p.position||p.role||'—')})`).join(' · ')||esc(t('noPlayers'))}</div></div>`).join(''):`<p>${esc(t('noLineups'))}</p>`}</section><section><h4>${esc(t('statsTitle'))}</h4>${center.statistics?.length?center.statistics.map(x=>`<div class="detail-source"><b>${esc(teamName(x.team))}</b> · ${esc(x.source)}<div>${(x.statistics||[]).map(v=>`${esc(v.type)}: ${esc(v.value)}`).join(' · ')||esc(t('noStatsSupplied'))}</div></div>`).join(''):`<p>${esc(t('noTeamStats'))}</p>`}</section><section><h4>${esc(t('shotMapTitle'))}</h4>${center.shot_map?.length?center.shot_map.map(x=>`<div class="match-event">${esc(x.minute??'—')}′ · ${esc(x.player||t('unknownName'))} · ${esc(x.outcome)} · (${esc(x.x)}, ${esc(x.y)})</div>`).join(''):`<p>${esc(t('noShots'))}</p>`}</section><section><h4>${esc(t('ratingsTitle'))}</h4>${center.player_ratings?.length?center.player_ratings.map(x=>`<div class="match-event">${esc(x.player||x.name||t('playerFallback'))} · ${esc(x.rating)} <small>${esc(x.source)}</small></div>`).join(''):`<p>${esc(t('noRatings'))}</p>`}</section></div><small>${esc(center.note)}</small>`;loadMatchAnalytics(id);}catch(error){matchDetail.innerHTML=errorStateHtml(error.message,'match');}});
+retryActions.match=()=>{if(lastMatchId)openMatchDetail(lastMatchId);};
+/* Stage 4: the match centre is a lazily loaded module (views/match.js).
+   This bridge injects it once, then forwards every open to it; the
+   #match-detail overlay, close button and retry wiring stay here. */
+let matchModuleRequested=false;
+function openMatchDetail(id){lastMatchId=id;matchDetail.hidden=false;matchDetail.innerHTML=`<p class="state">${esc(t('mdLoading'))}</p>`+linesSkeletonHtml(2);const view=window.KoooraMatch;if(view){view.open(id);return;}if(matchModuleRequested)return;matchModuleRequested=true;const script=document.createElement('script');script.src='/views/match.js';script.onload=()=>{if(window.KoooraMatch)window.KoooraMatch.open(id);};script.onerror=()=>{matchModuleRequested=false;matchDetail.innerHTML=errorStateHtml('','match');};document.head.appendChild(script);}
+document.querySelector('#cards').addEventListener('click',event=>{const button=event.target.closest('[data-match-id]');if(!button)return;openMatchDetail(button.dataset.matchId);});
 matchDetail.addEventListener('click',event=>{if(event.target.id==='match-detail-close')matchDetail.hidden=true;});
 const calendarForm=document.querySelector('#calendar-form'),calendarFrom=document.querySelector('#calendar-from'),calendarTo=document.querySelector('#calendar-to');
 const localToday=new Date(),localDate=new Date(localToday.getTime()-localToday.getTimezoneOffset()*60000).toISOString().slice(0,10);calendarFrom.value=localDate;calendarTo.value=localDate;
 calendarForm.addEventListener('submit',async event=>{event.preventDefault();const target=document.querySelector('#calendar-results');target.innerHTML=`<p class="state">${esc(t('calLoading'))}</p>`+linesSkeletonHtml(1);try{const query=new URLSearchParams(new FormData(calendarForm));const data=await(await fetch('/api/calendar?'+query)).json();if(!data.ok)throw Error(data.error||'Calendar unavailable');lastCalendarData=data;renderCalendar(data);}catch(error){target.innerHTML=errorStateHtml(t('calError')+' '+error.message,'calendar');}});
 retryActions.calendar=()=>calendarForm.requestSubmit();
 function renderCalendar(data){const target=document.querySelector('#calendar-results');if(!target)return;const items=data.items||[];target.innerHTML=items.length?items.map(m=>`<article class="card compact"><div><strong>${esc(teamName(m.home))}</strong> vs <strong>${esc(teamName(m.away))}</strong><p>${esc(leagueName(m))} · ${new Date(m.kickoff).toLocaleString(document.documentElement.lang)}</p></div><span class="status ${statusClass(m)}">${esc(label(m.status))}</span></article>`).join(''):`<p>${esc(t('calEmpty'))}</p>`;}
-// Server-Sent Events provide push updates with automatic browser reconnection.
+// Server-Sent Events push updates (browser auto-reconnects).
 if('EventSource' in window){const stream=new EventSource('/api/stream');stream.addEventListener('matches',e=>{try{feedSetData(JSON.parse(e.data));}catch(_){}});stream.onerror=()=>{document.querySelector('#state').textContent=t('streamInterrupted');};}
 
 
-// Fan accounts, followed teams and in-app notifications. These are persisted API records,
-// not browser push notifications or proof of a live upstream event feed.
+// Fan accounts/follows/notifications: persisted API records.
 let fanToken=localStorage.getItem('kooora-fan-token')||sessionStorage.getItem('kooora-fan-token')||'';
 const fanAuth=document.querySelector('#fan-auth'),fanWorkspace=document.querySelector('#fan-workspace');
 async function fanFetch(path,opts={}){return fetch(path,{...opts,headers:{'Content-Type':'application/json','Authorization':'Bearer '+fanToken,...opts.headers}});}
@@ -197,8 +219,7 @@ document.querySelector('#read-all-notifications').addEventListener('click',async
 document.querySelector('#fan-logout').addEventListener('click',async()=>{await fanFetch('/api/auth/logout',{method:'POST',body:'{}'});fanToken='';sessionStorage.removeItem('kooora-fan-token');localStorage.removeItem('kooora-fan-token');fanWorkspace.hidden=true;fanAuth.hidden=false;});
 loadFanWorkspace();
 
-// Browser alerts are opt-in and are shown while the page is open.
-// Background Web Push is prepared for service-worker delivery once VAPID sending is configured.
+// Browser alerts opt-in; Web Push once VAPID is configured.
 let knownFanNotificationIds=new Set();let fanNotificationsPrimed=false;
 async function pollFanNotifications(){
  if(!fanToken||document.hidden)return;
@@ -245,8 +266,7 @@ document.querySelector('#enable-browser-notifications').addEventListener('click'
 let lastFanNotificationPoll=0;
 setInterval(()=>{const interval=localStorage.getItem('kooora-data-saver')==='1'?120000:30000;const now=Date.now();if(now-lastFanNotificationPoll>=interval){lastFanNotificationPoll=now;pollFanNotifications();}},10000);
 
-// Public catalogue and statistics browser. Every profile is built from stored records;
-// standings and scorers are explicitly labelled as local data, not live-provider claims.
+// Catalogue/statistics: stored records only.
 const directoryResults=document.querySelector('#directory-results');
 async function searchDirectory(){if(!directoryResults)return;directoryResults.textContent='Loading catalogue…';const type=document.querySelector('#directory-type').value,query=document.querySelector('#directory-query').value.trim();try{const response=await fetch(`/api/catalog/${type}?q=${encodeURIComponent(query)}&limit=50`);const data=await response.json();if(!response.ok)throw Error(data.error||'Catalogue request failed');directoryResults.innerHTML=data.items.length?data.items.map(item=>`<button class="directory-card" type="button" data-profile-type="${type}" data-profile-id="${esc(item.id)}"><strong>${esc(type==='teams'?teamName(item.name):type==='leagues'?leagueName({league:item.name}):item.name)}</strong><small>${esc(item.country||item.kind||'Stored catalogue')}</small></button>`).join(''):'No matching imported catalogue records.';}catch(error){directoryResults.textContent=error.message;}}
 document.querySelector('#directory-search')?.addEventListener('click',searchDirectory);
@@ -267,8 +287,7 @@ retryActions.ratings=()=>loadRatingsPanels();
 searchDirectory();loadPublicStats();
 
 
-// Scouting and squad intelligence. The API uses canonical identities and supplied
-// statistics only; missing positions and lineup slots remain explicitly unclassified.
+// Scouting: canonical identities + supplied statistics only.
 const scoutPlayers=document.querySelector('#scout-player-results');
 async function searchScoutPlayers(){
  if(!scoutPlayers)return;
@@ -313,8 +332,7 @@ document.querySelector('#scout-team-load')?.addEventListener('click',async()=>{
 });
 retryActions.squad=()=>document.querySelector('#scout-team-load')?.click();
 
-// League news from the live provider (Iteration 49). When the provider is
-// off the endpoint reports itself unavailable and the section says so.
+// League news (Iteration 49).
 const newsList=document.querySelector('#news-list'),newsState=document.querySelector('#news-state');
 function renderNews(data){if(!newsList)return;lastNewsData=data;const items=Array.isArray(data.items)?data.items:[];if(!items.length){newsState.textContent=data.note||t('newsUnavailable');newsList.innerHTML='';return;}newsState.innerHTML=`${items.length} ${t('storiesWord')} · ${t('sourceWord')}: ${esc(data.source||'')} ${freshnessHtml(data)}`;newsList.innerHTML=items.map(a=>a.kind==='report'?`<article class="news-card"><div class="news-body"><small><span class="live">${esc(a.label||'تقرير كووورة برو')}</span> · ${esc(leagueName({league:a.league}))}${a.published?' · '+esc(new Date(a.published).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})):''}</small><h3><a href="${esc(a.link)}">${esc(a.headline)}</a></h3><p>${esc(a.description||'')}</p></div></article>`:`<article class="news-card">${a.image?`<img class="news-img" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}<div class="news-body"><small>${esc(leagueName({league:a.league}))}${a.published?' · '+esc(new Date(a.published).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})):''}</small><h3>${a.link?`<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.headline)}</a>`:esc(a.headline)}</h3><p>${esc(a.description||'')}</p></div></article>`).join('');}
 async function loadNews(){
@@ -329,7 +347,7 @@ async function loadNews(){
 retryActions.news=()=>loadNews();
 loadNews();
 
-// Transparent historical match probability tools (never uses demo fixtures as evidence).
+// Historical probability tools.
 const predictionResult=document.querySelector('#prediction-result');
 document.querySelector('#prediction-run')?.addEventListener('click',async()=>{
  const fixture=document.querySelector('#prediction-fixture').value.trim();
@@ -387,7 +405,7 @@ async function loadEloPanel(){
 retryActions.elo=()=>loadEloPanel();
 document.querySelector('#elo-load')?.addEventListener('click',loadEloPanel);
 
-// Match chat uses authenticated fetch streaming because EventSource cannot set a Bearer header.
+// Match chat: authenticated fetch streaming.
 let communityChatAbort=null,communityChatMatch='';
 async function communityStartChat(matchId){
  if(!fanToken){communityMessage('Sign in to join match chat.');return;}
@@ -420,12 +438,12 @@ document.querySelector('#community-feed').addEventListener('click',async event=>
  const reason=window.prompt('Report reason: spam, harassment, hate, impersonation, misinformation, other','spam');if(!reason)return;
  try{const r=await fanFetch('/api/community/reports',{method:'POST',body:JSON.stringify({target_type:'post',target_id:report.dataset.communityReport,reason,details:''})});const d=await r.json();if(!r.ok)throw Error(d.error||'Report failed');communityMessage('Report sent to moderators.');}catch(e){communityMessage(e.message);}
 });
-// Refresh the fixture list periodically; provider data is cached server-side to respect rate limits.
+// Periodic fixture refresh; provider data is cached server-side.
 let lastFixtureRefresh=0;
 setInterval(()=>{const interval=localStorage.getItem('kooora-data-saver')==='1'?120000:30000;const now=Date.now();if(!document.hidden&&now-lastFixtureRefresh>=interval){lastFixtureRefresh=now;load();}},10000);
 
 
-// Global football community: public reading, authenticated participation.
+// Community: public reading, authenticated participation.
 const communityState=document.querySelector('#community-state');
 function communityMessage(text){communityState.textContent=text||'';}
 async function communityLoadPosts(matchId=''){
@@ -486,7 +504,7 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
 });
 
 
-// ITERATION 32: installable mobile-first application shell and resilient preferences.
+// Iteration 32: installable app shell + resilient preferences.
 (()=>{
  const $=id=>document.getElementById(id);
  const settings=$('app-settings'),toggle=$('app-settings-toggle'),install=$('install-app');
@@ -513,13 +531,8 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
   document.body.classList.toggle('is-offline',!online);
  }
  window.addEventListener('online',connection);window.addEventListener('offline',connection);connection();
- // PHASE 8: install experience. The offer appears only after real
- // engagement — a return visit (kooora-visit-count >= 2) or following a
- // team/competition — never on a first visit's first paint. Dismissing
- // starts a 14-day cooldown persisted on the device
- // (kooora-install-dismissed-at); a completed install is remembered
- // (kooora-installed). iOS Safari has no beforeinstallprompt event, so
- // engaged iOS visitors get an Arabic manual-steps sheet instead.
+ // Phase 8: install offer only after real engagement (return visit or a
+ // follow); dismissal starts a 14-day cooldown. iOS gets a manual sheet.
  const INSTALL_COOLDOWN_MS=14*24*60*60*1000;
  let visitCount=1;
  try{visitCount=Number(localStorage.getItem('kooora-visit-count')||'0')+1;localStorage.setItem('kooora-visit-count',String(visitCount));}catch(_){}
@@ -587,7 +600,7 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
   installPrompt=null;if(install)install.hidden=true;
   const banner=document.getElementById('install-banner');if(banner)banner.hidden=true;
  });
- // Following a team or a competition is the strongest engagement signal.
+ // Following a team/competition is the strongest engagement signal.
  for(const formId of ['favorite-form','favorite-league-form']){
   document.getElementById(formId)?.addEventListener('submit',()=>{installEngaged=true;maybeOfferInstall();});
  }
@@ -595,12 +608,10 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
  if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js',{scope:'/'}).catch(()=>{}));
  }
- // Keep the existing account token across browser restarts; server expiry remains authoritative.
+ // Account token persists; server expiry is authoritative.
  const fanTokenNow=localStorage.getItem('kooora-fan-token');
  if(fanTokenNow&&!sessionStorage.getItem('kooora-fan-token'))sessionStorage.setItem('kooora-fan-token',fanTokenNow);
- // --- Iteration 53: per-club hub (صفحة النادي). A team-name click opens
- // the club hub (stored data from /api/teams/<id>/hub); capture phase +
- // stopPropagation keeps the match centre underneath from also opening.
+ // Iteration 53: club hub opens on team-name click (capture phase).
  const hubSection=document.querySelector('#club-hub');
  const hubContent=document.querySelector('#club-hub-content');
  function hubMatchRow(m){return `<div class="match-event"><span>${esc(teamName(m.home))} <b>${m.home_score??'–'} : ${m.away_score??'–'}</b> ${esc(teamName(m.away))}</span><small>${esc(m.league||'')} · ${esc(m.kickoff||'')} · ${esc(label(m.status))}${m.demo?' · DEMO':''}</small></div>`;}

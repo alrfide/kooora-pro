@@ -21,7 +21,7 @@
     "about": {"root": "#about", "renderer": "static", "state": null, "bundle": "index.html"}
   },
   "overlays": {
-    "match-detail": {"root": "#match-detail", "renderer": "event:#cards", "bundle": "app.js"},
+    "match-detail": {"root": "#match-detail", "renderer": "KoooraMatch.open", "bundle": "views/match.js"},
     "app-settings": {"root": "#app-settings", "renderer": "event:#app-settings-toggle", "bundle": "app.js"}
   },
   "admin": {
