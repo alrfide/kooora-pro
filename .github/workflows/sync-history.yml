@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install PostgreSQL driver (persistent store only)
+        if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
+        run: pip install -r requirements-postgres.txt
       - name: Import history into the persistent store (when configured)
         if: vars.KOOORA_PERSISTENT_DB_CONFIGURED == 'true'
         env:
