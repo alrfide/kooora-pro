@@ -51,6 +51,7 @@ DEMO=[
  {'id':'demo-003','league':'Serie A','country':'Italy','home':'Inter','away':'AC Milan','home_score':None,'away_score':None,'status':'NS','minute':None,'kickoff':'2026-11-12T19:45:00Z','demo':True,'events':[]},
 ]
 LOCK=threading.RLock(); STREAM_CONDITION=threading.Condition(); STREAM_REVISION=0
+_INDEX_SHELL_CACHE={}
 METRICS_LOCK=threading.Lock(); HTTP_REQUESTS=0; HTTP_ERRORS=0
 APP_CACHE=Cache(prefix='kooora:api:', default_ttl=int(os.getenv('API_CACHE_TTL','20')))
 SEARCH_CACHE_TTL=int(os.getenv('SEARCH_CACHE_TTL','30'))
@@ -127,6 +128,41 @@ def _engine_cache_key(domain,key):
  return 'engine:'+domain+':'+key
 def _stored_match_payloads():
  with connect() as c:return [json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff')]
+_JSON1_OK=None
+def _json1_ok(c):
+ # SQLite JSON1 lets the catalogue indexes extract just the name
+ # fields from match payloads inside SQL instead of json.loads-ing
+ # every full payload in Python. Probed once per process; the Python
+ # fallback below preserves exact semantics where JSON1 is missing.
+ global _JSON1_OK
+ if _JSON1_OK is None:
+  try:c.execute("SELECT json_extract('{\"a\":1}','$.a')").fetchone();_JSON1_OK=True
+  except Exception:_JSON1_OK=False
+ return _JSON1_OK
+def _teams_index():
+ # Phase 6: /api/teams used to derive names by parsing every stored
+ # match payload per request (the Phase 1 audit's 2.30 s). The payload
+ # is the semantic source of truth (the teams/leagues tables keep only
+ # first-seen rows), so the same set — names appearing as home or away
+ # in stored matches — is now extracted SQL-side via JSON1 and cached
+ # by the engine under team_metadata (24 h).
+ with connect() as c:
+  if _json1_ok(c):
+   names={r[0] for r in c.execute("SELECT json_extract(payload,'$.home') FROM matches UNION SELECT json_extract(payload,'$.away') FROM matches")}
+  else:
+   names=set()
+   for r in c.execute('SELECT payload FROM matches'):
+    m=json.loads(r['payload']);names.add(m.get('home'));names.add(m.get('away'))
+ return sorted(x for x in names if x)
+def _leagues_index():
+ # Phase 6: same fix for /api/leagues — distinct (league, country)
+ # pairs exactly as the payload scan derived them, tuple-sorted.
+ with connect() as c:
+  if _json1_ok(c):
+   pairs={(r[0],r[1]) for r in c.execute("SELECT json_extract(payload,'$.league'),json_extract(payload,'$.country') FROM matches")}
+  else:
+   pairs={(m.get('league',''),m.get('country','')) for m in (json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches'))}
+ return [{'name':n or '','country':co or ''} for n,co in sorted(pairs,key=lambda t:(t[0] or '',t[1] or ''))]
 def _health_sink(event):
  # Provider failures are persisted into the canonical store's
  # sync_run/sync_error tables (audit §D.1); successes stay in the
@@ -144,6 +180,8 @@ ENGINE=FreeSportsDataEngine(
  standings_fetcher=lambda slug: espn_provider.parse_standings(espn_provider.fetch_standings(slug),slug),
  news_fetcher=lambda slug,limit: espn_provider.parse_news(espn_provider.fetch_news(slug,limit),slug,limit),
  summary_fetcher=lambda slug,event_id: espn_provider.parse_summary(espn_provider.fetch_summary(slug,event_id),slug,event_id),
+ teams_fetcher=_teams_index,
+ leagues_fetcher=_leagues_index,
  store_matches=_stored_match_payloads)
 # --- Iteration 50: SEO, sharing and analytics readiness -------------------
 # PUBLIC_DOMAIN is the canonical public host (scheme optional). The literal
@@ -463,16 +501,27 @@ class Handler(SimpleHTTPRequestHandler):
   """Serve the SPA shell (Iteration 50): canonical/OG placeholder URLs are
   rewritten to the resolved public base, and the analytics beacon is
   injected ONLY when ANALYTICS_ENDPOINT is configured. With the env unset
-  the served shell contains no tracking snippet at all."""
-  raw=(ROOT/'frontend'/'index.html').read_bytes().decode('utf-8')
-  base=self.request_base()
-  if base and base!=SEO_PLACEHOLDER_BASE:
-   raw=raw.replace(SEO_PLACEHOLDER_BASE,base)
-  endpoint=analytics_endpoint()
-  if endpoint:
-   snippet=ANALYTICS_SNIPPET.replace('__ANALYTICS_ENDPOINT__',json.dumps(endpoint))
-   raw=raw.replace('</body>',snippet+'</body>') if '</body>' in raw else raw+snippet
-  raw=self.inject_monetization(raw)
+  the served shell contains no tracking snippet at all.
+
+  Phase 6: the rendered shell is cached per (public base, analytics
+  endpoint, monetization flags, file mtime) — the transforms above are
+  pure functions of those inputs, so re-reading and re-rendering the
+  file on every request was wasted work on the free tier's CPU."""
+  shell_path=ROOT/'frontend'/'index.html'
+  try:mtime=shell_path.stat().st_mtime_ns
+  except OSError:mtime=0
+  base=self.request_base(); endpoint=analytics_endpoint()
+  key=(base,endpoint,monetization.ads_enabled(),monetization.premium_enabled(),mtime)
+  raw=_INDEX_SHELL_CACHE.get(key)
+  if raw is None:
+   raw=shell_path.read_bytes().decode('utf-8')
+   if base and base!=SEO_PLACEHOLDER_BASE:
+    raw=raw.replace(SEO_PLACEHOLDER_BASE,base)
+   if endpoint:
+    snippet=ANALYTICS_SNIPPET.replace('__ANALYTICS_ENDPOINT__',json.dumps(endpoint))
+    raw=raw.replace('</body>',snippet+'</body>') if '</body>' in raw else raw+snippet
+   raw=self.inject_monetization(raw)
+   _INDEX_SHELL_CACHE.clear(); _INDEX_SHELL_CACHE[key]=raw
   return self.send_text(raw,'text/html; charset=utf-8',cache_control='no-cache')
  def inject_monetization(self,raw):
   """Phase 9: ONLY when the monetization test machinery is enabled,
@@ -821,7 +870,12 @@ class Handler(SimpleHTTPRequestHandler):
    try:page=max(1,int(q.get('page',['1'])[0]));limit=min(250,max(1,int(q.get('limit',['50'])[0])))
    except (TypeError,ValueError):return self.send_json({'error':'page and limit must be integers'},400)
    total=len(items);start=(page-1)*limit;items=items[start:start+limit]
-   return self.send_json({'items':items,'source':source,'updated_at':int(time.time()),'pagination':{'page':page,'limit':limit,'total':total,'pages':(total+limit-1)//limit}})
+   # Phase 6: explicit freshness flag for the UI — the source labels
+   # that mean "not freshly fetched" (stale cache, stored boot
+   # catalogue, provider-failure fallback) surface as stale=True so
+   # the feed can badge them instead of presenting them as live.
+   stale=any(tag in source for tag in ('stale','stored-boot','fallback'))
+   return self.send_json({'items':items,'source':source,'updated_at':int(time.time()),'stale':stale,'pagination':{'page':page,'limit':limit,'total':total,'pages':(total+limit-1)//limit}})
   if p.path=='/api/calendar':
    raw_from=q.get('from',[None])[0];raw_to=q.get('to',[raw_from])[0]
    if not raw_from:return self.send_json({'error':'from date is required (YYYY-MM-DD)'},400)
@@ -863,7 +917,10 @@ class Handler(SimpleHTTPRequestHandler):
    recent=[{k:v for k,v in row.items() if k not in {'home_id','away_id'}} for row in rows]
    return self.send_json({'fixture_id':match_id,'home_team':fixture.get('home'),'away_team':fixture.get('away'),'sample_size':len(rows),'completed_matches':home_wins+draws+away_wins,'summary':{'home_team_wins':home_wins,'draws':draws,'away_team_wins':away_wins},'recent':recent,'note':'Historical results are calculated only from locally stored matches; this is not a complete historical database.'})
   if p.path=='/api/leagues':
-   items,_=self.matches(); return self.send_json({'items':[{'name':n,'country':c} for n,c in sorted({(m.get('league',''),m.get('country','')) for m in items})]})
+   # Phase 6: served from the engine's team_metadata cache (24 h)
+   # over an indexed SQL read — no per-request catalogue parse.
+   result=ENGINE.leagues()
+   return self.send_json({'items':result['items'],'source':result['source'],'updated_at':result['updated_at'],'stale':result['stale']})
   if p.path in {'/api/hub/leagues','/api/hub/teams','/api/hub/players'}:
    from integration.global_hub import GlobalDataHub
    entity_type=p.path.rsplit('/',1)[-1][:-1]
@@ -1041,7 +1098,10 @@ class Handler(SimpleHTTPRequestHandler):
    if hub is None:return self.send_json({'error':'team not found'},404)
    return self.send_json({'item':hub})
   if p.path=='/api/teams':
-   items,_=self.matches(); names={m.get('home') for m in items}|{m.get('away') for m in items}; return self.send_json({'items':sorted(x for x in names if x)})
+   # Phase 6: engine team_metadata cache over an indexed SQL read
+   # (see _teams_index) — no per-request catalogue parse.
+   result=ENGINE.teams()
+   return self.send_json({'items':result['items'],'source':result['source'],'updated_at':result['updated_at'],'stale':result['stale']})
   if p.path=='/api/events':
    match_id=q.get('match_id',[None])[0]
    with connect() as c:
