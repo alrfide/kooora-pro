@@ -156,7 +156,15 @@ class ScoutingEngine:
         # Scouting is a global catalogue view; the store applies a bounded 10k cap.
         players = [{"id": row["id"], "display_name": row["display_name"],
                     "attributes": json.loads(row["attributes_json"])} for row in player_rows]
-        return [player_profile(p, records_by_player.get(p["id"], [])) for p in players]
+        profiles = [player_profile(p, records_by_player.get(p["id"], [])) for p in players]
+        if not profiles:
+            # Phase 5 fallback: where the canonical import pipeline has
+            # not run, derive profiles from the persisted lineups and
+            # named events already in this store (honest fields only —
+            # minutes/per-90 stay None; see services.api.derived_players).
+            from services.api.derived_players import derived_player_profiles
+            return derived_player_profiles(self.store)
+        return profiles
 
     def roster(self, team_id):
         return [p for p in self.profiles() if str(p.get("team_id") or "") == str(team_id)]

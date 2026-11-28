@@ -39,7 +39,10 @@ typed environment validation and production fail-fast rules are in
 `docs/ENVIRONMENT.md`. Provider contracts and capability selection are in
 `docs/PROVIDERS.md`; deterministic offline catalogs are in `docs/SEEDS.md`.
 See `docs/PROVIDERS.md` for the integrated engine facade, domain cache,
-provider health and the football.json/football-data sources.
+provider health and the football.json/football-data sources. Elo ratings,
+honest model comparison, unified leaderboards and the labelled scouting
+fallback live in `services/api/{elo,predictions,player_leaderboards,derived_players}.py`
+and are documented in `docs/PHASE5_INTELLIGENCE.md`.
 SEO/i18n contracts and verification are in `docs/SEO_I18N.md`.
 The full system map is `ARCHITECTURE.md`; refactoring history is in
 `CHANGELOG.md`.

@@ -59,10 +59,13 @@ provider modules directly for the migrated surfaces:
   30 s, today's fixtures 120 s, future fixtures 1 h, **final results: no
   expiry (archive tier)**, standings 15 min (also invalidated whenever a
   provider refresh stores new results), news 30 min, live match summaries
-  120 s, finished-match summaries 24 h, metadata 24 h. Envelopes carry
-  `source`/`fetched_at` provenance; stale entries are served labelled
-  `stale: true` with their original `updated_at` while a single background
-  refresh runs — never as live data.
+  120 s, finished-match summaries 24 h, metadata 24 h, **walk-forward
+  evaluations 6 h** (`evaluation`, keyed by a history fingerprint and
+  invalidated by `note_results_changed()` when results land or a provider
+  refresh stores new data). Envelopes carry `source`/`fetched_at`
+  provenance; stale entries are served labelled `stale: true` with their
+  original `updated_at` while a single background refresh runs — never as
+  live data.
 * **Health** (`services/api/engine/health.py`): `ProviderHealth` tracks
   per-provider last success/failure, last error, latency and consecutive
   failures → `unknown` / `healthy` / `degraded` (1–2 failures) / `down`
@@ -78,6 +81,25 @@ provider modules directly for the migrated surfaces:
   30 s cache (9.57 s measured). Now per-league 30-min caching,
   concurrent cold fetches, per-league failure isolation, and
   `source`/`updated_at`/`stale` provenance in the response.
+
+## Intelligence surfaces on stored evidence (Phase 5)
+
+No new provider is involved in these surfaces — they read only what the
+providers above already persisted, and every derived field is labelled:
+
+* `services/api/player_leaderboards.py` is the single goals/assists
+  derivation for `/api/stats/top-scorers` and `/api/stats/top-assists`.
+  Goals are explicit goal/penalty-goal events; assists are the `assist`
+  name recorded on a goal event in the canonical ESPN payload (the primary
+  events table has no assist column), never inferred. Both boards now use
+  the same rule and response envelope (`metric`, `rank`, `teams`, provenance).
+* `services/api/derived_players.py` supplies
+  `/api/catalog/players` (list and detail) and `ScoutingEngine.profiles()`
+  with `derived-from-stored-lineups` profiles when canonical player
+  entities are absent. Identity is the recorded (name, team) pair, not a
+  canonical id; appearances count only players who actually entered a
+  match; per-90 fields stay `null` because exact minutes are not recorded.
+  Full contract: `docs/PHASE5_INTELLIGENCE.md`.
 
 ## Historical database (football.json)
 

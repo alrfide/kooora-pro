@@ -35,6 +35,7 @@ test suite enforces. Implementation details live in the linked `docs/*.md`.
 | `services/api/persistence/`, `services/api/db.py` | Canonical store and primary store adapters (SQLite reference, PostgreSQL option), probe and migrations DDL source. |
 | `services/api/cache/`, `services/api/auth/session_store.py`, `services/api/stream/` | Response cache, Redis/memory adapter, session store, distributed event bus. |
 | `services/api/{seo_pages,seo_verify,monetization,newsroom,...}.py` | Cross-cutting domain engines: deep pages, verification, test-mode monetization, editorial reports, quality, widgets. |
+| `services/api/{elo,predictions,player_leaderboards,derived_players,scouting}.py` | Intelligence layer: chronological Elo, O(n) walk-forward Poisson/Poisson-vs-Elo comparison under the engine's `evaluation` cache domain, one shared goals/assists derivation path, and a labelled scouting fallback built from stored lineups/events. |
 | `services/workers/` | CLI jobs: provider syncs, push delivery, reports, social packs, admin hash/VAPID generators, perf/SEO/health checkers. |
 | `database/migrations/`, `database/migrate.py`, `database/seed.py`, `database/seeds/` | Numbered up/down SQL, the only migration runner, idempotent deterministic seed loader. |
 | `packages/config`, `packages/ui-kit`, `packages/shared-types` | Budget manifest, no-build component manifest, shared type placeholders. |
@@ -227,12 +228,34 @@ remains `tests/integration/test_iteration53.py`. Details:
 | 10 | SEO/i18n verification; ratings shadowing regression fixed | 131 |
 | 11 | This document, stale doc references corrected | 131 |
 | 12 | Post-phase integration: engine/providers/workers at monorepo paths, ported Phase-2 tests | 166 |
+| 13 | Upstream Phase 5: Elo, model comparison, unified leaderboards, derived scouting, O(n) evaluation | 184 |
 
-Final verification (Phase 12):
+### Phase 13 integration
+
+The two upstream commits after `18c8a83` (`8d32735`, `190d08b`) are likewise
+ported into monorepo paths rather than restoring the legacy `integration/`,
+`scripts/` and `free/` trees. `services/api/elo.py` computes chronological
+Elo from stored completed non-demo fixtures; `services/api/predictions.py`
+now evaluates walk-forward in O(n) and compares Poisson, Elo and two honest
+baselines on one shared test set, cached under the engine's new `evaluation`
+domain (6 h, fingerprinted by history and invalidated by
+`note_results_changed()`). `services/api/player_leaderboards.py` is the single
+goals/assists derivation used by both `/api/stats` boards;
+`services/api/derived_players.py` gives `/api/catalog/players` and
+`/api/scouting/players` a clearly labelled fallback where the canonical
+player import has not run. `infra/docker/start-free.sh` now imports the CC0
+history first after a short head start, then the German cross-check and the
+player fan-out — all niced below the server — because the previous ordering
+starved the free instance's health check. The 18 ported tests live in
+`tests/unit/test_gap_fixes.py`, `tests/unit/test_phase5_intelligence.py` and
+`tests/integration/test_phase5_intelligence.py`; full detail is in
+`docs/PHASE5_INTELLIGENCE.md`.
+
+Final verification (Phase 13):
 
 ```powershell
 python infra/ci/gates.py --group all      # 9 passed, 0 skipped, 0 failed
-python -m unittest discover -s tests      # Ran 166 tests, OK
+python -m unittest discover -s tests      # Ran 184 tests, OK
 ```
 
 The single final commit then replaces the old `origin/main` version with this

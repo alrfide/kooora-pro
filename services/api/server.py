@@ -993,7 +993,9 @@ class Handler(SimpleHTTPRequestHandler):
     if position:items=[x for x in items if x['position_group']==position]
     if search:items=[x for x in items if search in x['player'].casefold()]
     limit=max(1,min(100,int(q.get('limit',['50'])[0])))
-    return self.send_json({'items':items[:limit],'count':len(items),'source':'canonical-player-attributes-and-linked-statistics'})
+    source=('derived-from-stored-lineups-and-events' if items and items[0].get('identity')=='derived-from-stored-lineups'
+            else 'canonical-player-attributes-and-linked-statistics')
+    return self.send_json({'items':items[:limit],'count':len(items),'source':source})
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
   if p.path=='/api/scouting/players/similar':
    from services.api.scouting import ScoutingEngine, compare_similar_players
@@ -1231,6 +1233,16 @@ class Handler(SimpleHTTPRequestHandler):
    elif entity_type=='league':
     with connect() as c: legacy=[dict(r) for r in c.execute('SELECT id,name,country FROM leagues WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+query+'%',limit))]
     seen={x['id'] for x in items};items.extend({**x,'kind':'match-catalog'} for x in legacy if x['id'] not in seen)
+   elif entity_type=='player' and total==0:
+    # Phase 5: no canonical player entities — fall back to profiles
+    # derived from stored lineups/events (honest fields only).
+    from services.api.derived_players import derived_player_profiles
+    derived=[p for p in derived_player_profiles(store)
+             if not query or query.casefold() in str(p['player']).casefold()]
+    total=len(derived)
+    items=[{'id':p['player_id'],'name':p['player'],'country':'','kind':'derived-from-stored-lineups',
+            'team':p['team'],'position':p['position'],'appearances':p['appearances'],
+            'goals':p['goals'],'assists':p['assists']} for p in derived[(page-1)*limit:(page-1)*limit+limit]]
    total=max(total,len(items))
    return self.send_json({'items':items,'pagination':{'page':page,'limit':limit,'total':total,'pages':(total+limit-1)//limit},'source':'stored-catalogue'})
   if p.path.startswith('/api/catalog/teams/') or p.path.startswith('/api/catalog/leagues/') or p.path.startswith('/api/catalog/players/'):
@@ -1246,6 +1258,16 @@ class Handler(SimpleHTTPRequestHandler):
     with connect() as c:row=c.execute(f'SELECT id,name,country FROM {table} WHERE id=?',(entity_id,)).fetchone()
     if not row:return self.send_json({'error':'catalogue entity not found'},404)
     item={**dict(row),'entity_type':entity_type,'sources':[],'data_status':'match-catalog'}
+   elif entity_type=='player':
+    from services.api.derived_players import derived_player_profiles
+    derived=next((p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB))
+                  if p['player_id']==entity_id),None)
+    if not derived:return self.send_json({'error':'catalogue entity not found'},404)
+    item={'id':derived['player_id'],'name':derived['player'],'entity_type':'player',
+          'attributes':{'position':derived['position'],'team':derived['team'],
+                        'appearances':derived['appearances'],'goals':derived['goals'],
+                        'assists':derived['assists']},
+          'sources':derived['sources'],'data_status':'derived-from-stored-lineups'}
    else:return self.send_json({'error':'catalogue entity not found'},404)
    if entity_type=='team':
     with connect() as c:item['matches']=[dict(r) for r in c.execute('SELECT m.id,m.league_id,m.kickoff,m.status,m.minute,m.home_score,m.away_score,ht.name AS home,at.name AS away FROM matches m LEFT JOIN teams ht ON ht.id=m.home_id LEFT JOIN teams at ON at.id=m.away_id WHERE m.home_id=? OR m.away_id=? ORDER BY m.kickoff DESC LIMIT 30',(entity_id,entity_id))]
@@ -1256,8 +1278,8 @@ class Handler(SimpleHTTPRequestHandler):
     item['recorded_goals']=goals
     item['statistics_note']='Goals count only locally stored, explicitly recorded events; no external live statistics are inferred.'
    return self.send_json({'item':item})
-  if p.path in {'/api/predictions/match','/api/predictions/evaluate'}:
-   from services.api.predictions import predict_match, evaluate_walk_forward
+  if p.path in {'/api/predictions/match','/api/predictions/evaluate','/api/predictions/compare'}:
+   from services.api.predictions import predict_match, evaluate_walk_forward, evaluate_models
    try:
     league_id=q.get('league_id',[None])[0] or None
     with connect() as c:
@@ -1265,7 +1287,31 @@ class Handler(SimpleHTTPRequestHandler):
        FROM matches WHERE lower(source)<>'demo' ORDER BY kickoff,id""")]
      if p.path.endswith('/evaluate'):
       minimum=max(6,min(5000,int(q.get('min_train',['12'])[0])))
-      return self.send_json(evaluate_walk_forward(history,league_id,minimum))
+      # Gap fix (Phases 2+3 verification): the walk-forward evaluation
+      # is cached in the engine's DomainCache under the 'evaluation'
+      # domain (6 h freshness). The key carries a fingerprint of the
+      # history it was computed from (row count + last fixture id), so
+      # newly stored results mint a fresh entry instead of serving
+      # stale metrics; note_results_changed also invalidates the domain
+      # when a provider refresh lands.
+      fingerprint=f"{len(history)}:{history[-1].get('id') if history else ''}"
+      cache_key=f"{league_id or 'all'}:{minimum}:{fingerprint}"
+      entry=ENGINE.cache.get_fresh('evaluation',cache_key)
+      if entry is not None and entry.get('payload') is not None:
+       return self.send_json(entry['payload'])
+      result=evaluate_walk_forward(history,league_id,minimum)
+      ENGINE.cache.put('evaluation',cache_key,source='stored-history',payload=result)
+      return self.send_json(result)
+     if p.path.endswith('/compare'):
+      minimum=max(6,min(5000,int(q.get('min_train',['12'])[0])))
+      fingerprint=f"{len(history)}:{history[-1].get('id') if history else ''}"
+      cache_key=f"compare:{league_id or 'all'}:{minimum}:{fingerprint}"
+      entry=ENGINE.cache.get_fresh('evaluation',cache_key)
+      if entry is not None and entry.get('payload') is not None:
+       return self.send_json(entry['payload'])
+      result=evaluate_models(history,league_id,minimum)
+      ENGINE.cache.put('evaluation',cache_key,source='stored-history',payload=result)
+      return self.send_json(result)
      fixture_id=q.get('fixture_id',[None])[0]
      if fixture_id:
       target=next((r for r in history if str(r['id'])==str(fixture_id)),None)
@@ -1274,7 +1320,11 @@ class Handler(SimpleHTTPRequestHandler):
       league_id=league_id or target['league_id']
      else:
       home_id=q.get('home_id',[None])[0];away_id=q.get('away_id',[None])[0]
-     result=predict_match(history,home_id,away_id,league_id)
+     if q.get('model',['poisson'])[0].strip().lower()=='elo':
+      from services.api.elo import predict_elo
+      result=predict_elo(history,home_id,away_id,league_id)
+     else:
+      result=predict_match(history,home_id,away_id,league_id)
      if fixture_id:result['fixture'].update({'fixture_id':str(fixture_id),'kickoff':target.get('kickoff')})
      payload={'item':result,'data_source':'stored-non-demo-completed-fixtures'}
      if monetization.premium_enabled():
@@ -1308,14 +1358,35 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/stats/top-scorers':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
-   with connect() as c:rows=[dict(r) for r in c.execute("SELECT player,team,COUNT(*) AS goals,COUNT(DISTINCT match_id) AS matches FROM events WHERE player IS NOT NULL AND trim(player)<>'' AND lower(type) IN ('goal','penalty_goal') GROUP BY player,team ORDER BY goals DESC,player LIMIT ?",(limit,))]
-   return self.send_json({'items':rows,'source':'locally-recorded-events','verified_live_feed':False})
+   # Phase 5: scorers and assists share ONE derivation path — the
+   # stored events the rankings endpoint already counts — via
+   # services.api.player_leaderboards. (Previously top-assists read a
+   # separate canonical path and the two boards disagreed.)
+   from services.api.player_leaderboards import top_scorers as _top_scorers
+   with connect() as c:
+    events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
+   result=_top_scorers(events,limit)
+   for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
+   return self.send_json(result)
   if p.path=='/api/stats/top-assists':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
-   rows=player_data_module.top_assists(CanonicalStore(CANONICAL_DB),limit)
-   return self.send_json({'items':rows,'source':'espn-persisted-events','verified_live_feed':False,
-                          'note':'Assists are recorded on goal events by the ESPN summary feed and persisted by services/workers/sync_player_data.py.'})
+   from services.api.player_leaderboards import top_assists as _top_assists
+   with connect() as c:
+    events=[dict(r) for r in c.execute("SELECT e.id,e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
+   # The primary events table has no assist column: enrich each goal
+   # event with the assist recorded on the persisted canonical payload
+   # for the same event id, then count with the shared rule.
+   assists_by_id={}
+   for row in CanonicalStore(CANONICAL_DB).source_records('espn','event'):
+    payload=row['payload']
+    if payload.get('assist'):assists_by_id[str(payload.get('id'))]=payload['assist']
+   for event in events:
+    assist=assists_by_id.get(str(event.get('id')))
+    if assist:event['assist']=assist
+   result=_top_assists(events,limit)
+   for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
+   return self.send_json(result)
   if p.path=='/api/players/profile':
    name=q.get('player',[''])[0].strip(); team=q.get('team',[None])[0]
    if not name:return self.send_json({'error':'player query parameter is required'},400)
@@ -1336,6 +1407,18 @@ class Handler(SimpleHTTPRequestHandler):
    if rated:profile['totals']['average_rating']=round(sum(rated)/len(rated),2)
    profile['methodology_version']=ratings_module.VERSION
    return self.send_json(profile)
+  if p.path=='/api/ratings/elo':
+   from services.api.elo import compute_elo, predict_elo
+   league_id=q.get('league_id',[None])[0] or None
+   with connect() as c:
+    history=[dict(r) for r in c.execute("""SELECT id,league_id,home_id,away_id,kickoff,status,home_score,away_score,source
+      FROM matches WHERE lower(source)<>'demo' ORDER BY kickoff,id""")]
+   home_id=q.get('home_id',[None])[0];away_id=q.get('away_id',[None])[0]
+   try:
+    if home_id and away_id:
+     return self.send_json({'item':predict_elo(history,home_id,away_id,league_id)})
+   except ValueError as exc:return self.send_json({'error':str(exc)},422)
+   return self.send_json(compute_elo(history,league_id))
   if p.path=='/api/ratings/methodology':
    return self.send_json(ratings_module.methodology())
   if p.path=='/api/ratings/match':

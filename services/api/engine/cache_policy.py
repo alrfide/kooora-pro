@@ -26,6 +26,9 @@ player_bios            24 h      bios/squads change on transfer news, refreshed
                                 by the weekly metadata sync
 squads                 24 h      see player_bios
 historical_results     None      immutable CC0 archive tier
+evaluation             6 h       walk-forward metrics over stored history;
+                                 keyed by a history fingerprint and
+                                 invalidated when new results land
 ====================== ========= ============================================
 
 A TTL of None means "no expiry": the entry stays fresh forever and is
@@ -63,6 +66,12 @@ CACHE_POLICY: dict[str, float | None] = {
     'player_bios': 86400.0,
     'squads': 86400.0,
     'historical_results': None,
+    'evaluation': 21600.0,  # walk-forward metrics over stored history;
+                            # the gateway keys entries by a history
+                            # fingerprint (row count + last fixture id),
+                            # so new results mint a fresh entry instead of
+                            # serving stale metrics; note_results_changed
+                            # invalidates the domain too
 }
 
 # How long the backing store keeps an entry after it goes stale, so a

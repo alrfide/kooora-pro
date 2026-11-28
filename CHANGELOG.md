@@ -556,3 +556,50 @@ python -m unittest discover -s tests -v
 Result: all 9 gate groups PASS; **166/166 tests pass** (was 131). The
 single final commit now replaces the old `origin/main` version with this
 monorepo.
+
+## 2026-11-28 — Phase 13 integration: upstream intelligence layer
+
+Ported the two upstream commits after `18c8a83` (`8d32735` gap fixes,
+`190d08b` Phase 5 intelligence) into the monorepo without recreating
+`integration/`, `scripts/` or `free/` (the Phase 1 layout test forbids them).
+
+### Code and test integration
+
+- New `services/api/elo.py` (K=20, +60 home advantage, 1500 initial) and
+  `services/api/player_leaderboards.py` (one goals/assists derivation for
+  `/api/stats/top-scorers` and `/api/stats/top-assists`).
+- `services/api/predictions.py`: O(n) walk-forward via running prefix
+  aggregates (numerically identical to the removed O(n²) re-fit) and
+  `evaluate_models` comparing Poisson, Elo and two naive baselines on one
+  shared test set. The Elo import stays lazy to avoid a module cycle.
+- New `services/api/derived_players.py`: labelled
+  `derived-from-stored-lineups` scouting fallback used by
+  `/api/catalog/players` (list + detail) and `ScoutingEngine.profiles()`
+  when canonical player entities are absent. Per-90/age/value stay
+  honestly unavailable.
+- `/api/predictions/evaluate` and `/api/predictions/compare` are cached in
+  the engine's new `evaluation` domain (6 h, history-fingerprint key,
+  invalidated by `note_results_changed()`); `model=elo` adds Elo to
+  `/api/predictions/match`; new `/api/ratings/elo`.
+- `services/workers/sync_football_json.py` now performs ONE dedup upsert
+  for the whole import instead of one per file (O(files × store) → O(store)).
+- `infra/docker/start-free.sh` gives the server a 20 s head start, then
+  runs the CC0 history import, OpenLigaDB and the player fan-out with
+  `nice -n 10`; periodic syncs are niced too. This fixes the free-instance
+  health-check starvation that wiped the ephemeral store before history
+  landed.
+- Ported 18 tests: `tests/unit/test_gap_fixes.py` (5),
+  `tests/unit/test_phase5_intelligence.py` (10) and
+  `tests/integration/test_phase5_intelligence.py` (3). New doc:
+  `docs/PHASE5_INTELLIGENCE.md`.
+
+### Verification
+
+```powershell
+python infra/ci/gates.py --group all
+python -m unittest discover -s tests -v
+```
+
+Result: all 9 gate groups PASS; **184/184 tests pass** (was 166). The
+single final commit now replaces the old `origin/main` version with this
+monorepo.

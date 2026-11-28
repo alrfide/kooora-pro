@@ -123,22 +123,92 @@ def predict_match(fixtures, home_id, away_id, league_id=None):
     }
 
 
+def _prefix_probabilities(count, sum_home, sum_away, home_stats, away_stats):
+    """1X2 percentages for a target match from prefix aggregates.
+
+    Reproduces, in O(1), exactly the numbers ``predict_match`` produces
+    for the same historical prefix: ``_fit`` over the prefix derives
+    league means from the prefix sums and team attack/defence rates from
+    the prefix per-team played/GF/GA totals (all integers, so the
+    aggregates are exact), then the independent-Poisson grid is
+    normalised and rounded to percentages the same way. Raises
+    ValueError under the same conditions ``_fit`` does (insufficient
+    scoring baseline, or either team below 2 played matches).
+    """
+    if count < 6:
+        raise ValueError("At least 6 valid completed matches in the selected competition are required.")
+    home_mean = sum_home / count
+    away_mean = sum_away / count
+    if home_mean <= 0 or away_mean <= 0:
+        raise ValueError("Historical scoring baseline is insufficient to estimate goal probabilities.")
+    if home_stats[0] < 2 or away_stats[0] < 2:
+        raise ValueError("Each selected team needs at least 2 valid historical matches in this competition.")
+    league_for = (home_mean + away_mean) / 2
+    prior_matches = 5
+
+    def strengths(stats):
+        n = stats[0]
+        attack_rate = (stats[1] + prior_matches * league_for) / (n + prior_matches)
+        concede_rate = (stats[2] + prior_matches * league_for) / (n + prior_matches)
+        return attack_rate / league_for, concede_rate / league_for
+
+    home_attack, home_weakness = strengths(home_stats)
+    away_attack, away_weakness = strengths(away_stats)
+    lam_home = max(0.15, min(4.5, home_mean * home_attack * away_weakness))
+    lam_away = max(0.15, min(4.5, away_mean * away_attack * home_weakness))
+    hp, ap = _poisson(lam_home), _poisson(lam_away)
+    home_win = draw = away_win = 0.0
+    for h, ph in enumerate(hp):
+        for a, pa in enumerate(ap):
+            probability = ph * pa
+            if h > a: home_win += probability
+            elif h == a: draw += probability
+            else: away_win += probability
+    total = home_win + draw + away_win
+    pct = lambda value: round(value / total * 100, 2)
+    return {"home_win": pct(home_win), "draw": pct(draw), "away_win": pct(away_win)}
+
+
 def evaluate_walk_forward(fixtures, league_id=None, minimum_training_matches=12):
-    """Chronological holdout: each test prediction uses only earlier fixtures."""
+    """Chronological holdout: each test prediction uses only earlier fixtures.
+
+    Runs in O(n): the historical prefix each test prediction is allowed
+    to see is maintained as running aggregates (league score sums and
+    per-team played/GF/GA) instead of re-fitting the model from scratch
+    for every test fixture, which made the evaluation O(n^2) and — once
+    seasons of history were imported — slower than any HTTP timeout.
+    The metrics are numerically identical to the re-fit version (the
+    test suite pins them against a reference implementation).
+    """
     minimum_training_matches = max(6, min(int(minimum_training_matches), 5000))
     rows = clean_fixtures(fixtures, league_id)
     outcomes = []
     skipped = 0
+    # Aggregates over rows[:index]: league score sums + per-team totals.
+    team = defaultdict(lambda: [0, 0, 0])  # id -> [played, gf, ga]
+    sum_home = sum_away = 0
+
+    def absorb(row):
+        nonlocal sum_home, sum_away
+        sum_home += row["home_score"]; sum_away += row["away_score"]
+        home, away = team[row["home_id"]], team[row["away_id"]]
+        home[0] += 1; home[1] += row["home_score"]; home[2] += row["away_score"]
+        away[0] += 1; away[1] += row["away_score"]; away[2] += row["home_score"]
+
+    for row in rows[:minimum_training_matches]:
+        absorb(row)
     for index in range(minimum_training_matches, len(rows)):
-        historical, target = rows[:index], rows[index]
+        target = rows[index]
         try:
-            result = predict_match(historical, target["home_id"], target["away_id"])
+            probs = _prefix_probabilities(
+                index, sum_home, sum_away,
+                team[target["home_id"]], team[target["away_id"]])
         except ValueError:
             skipped += 1
+            absorb(target)
             continue
         actual = ("home_win" if target["home_score"] > target["away_score"] else
                   "away_win" if target["home_score"] < target["away_score"] else "draw")
-        probs = result["probabilities"]
         vector = [probs["home_win"] / 100, probs["draw"] / 100, probs["away_win"] / 100]
         actual_index = {"home_win": 0, "draw": 1, "away_win": 2}[actual]
         brier = sum((v - (1.0 if i == actual_index else 0.0)) ** 2 for i, v in enumerate(vector))
@@ -146,6 +216,7 @@ def evaluate_walk_forward(fixtures, league_id=None, minimum_training_matches=12)
         predicted = ("home_win" if vector[0] >= max(vector[1:]) else
                      "draw" if vector[1] >= vector[2] else "away_win")
         outcomes.append({"brier": brier, "log_loss": logloss, "correct": predicted == actual})
+        absorb(target)
     n = len(outcomes)
     return {
         "evaluation": "chronological_walk_forward",
@@ -153,10 +224,128 @@ def evaluate_walk_forward(fixtures, league_id=None, minimum_training_matches=12)
         "training_minimum": minimum_training_matches,
         "test_predictions": n,
         "skipped_predictions": skipped,
-        "metrics": ({"multiclass_brier_score": round(sum(x["brier"] for x in outcomes) / n, 4),
-                     "log_loss": round(sum(x["log_loss"] for x in outcomes) / n, 4),
-                     "accuracy": round(sum(x["correct"] for x in outcomes) / n * 100, 2)}
-                    if n else None),
+        "metrics": _summarise(outcomes),
         "methodology": "Each historical test fixture is predicted using only fixtures earlier in chronological order; no future results are included in its training set.",
+        "warning": "Metrics are meaningful only with a sufficiently large, representative, non-demo history. They are not a guarantee of future performance.",
+    }
+
+
+def _summarise(outcomes):
+    n = len(outcomes)
+    if not n:
+        return None
+    return {"multiclass_brier_score": round(sum(x["brier"] for x in outcomes) / n, 4),
+            "log_loss": round(sum(x["log_loss"] for x in outcomes) / n, 4),
+            "accuracy": round(sum(x["correct"] for x in outcomes) / n * 100, 2)}
+
+
+def _score(vector, actual_index):
+    brier = sum((v - (1.0 if i == actual_index else 0.0)) ** 2
+                for i, v in enumerate(vector))
+    logloss = -log(max(1e-12, vector[actual_index]))
+    predicted = max(range(3), key=lambda i: vector[i])
+    return {"brier": brier, "log_loss": logloss,
+            "correct": predicted == actual_index}
+
+
+def evaluate_models(fixtures, league_id=None, minimum_training_matches=12):
+    """Walk-forward comparison: Poisson vs Elo vs two naive baselines.
+
+    Every model is scored on exactly the same test fixtures — those the
+    Poisson model can legally predict from their chronological prefix
+    (the strictest gate) — and every model's state is updated only
+    *after* it has predicted a fixture, so no model sees the future.
+    The baselines are deliberately naive reference points:
+
+    - ``league_frequency``: the prefix's own outcome frequencies
+      (add-one smoothed);
+    - ``home_win_prior``: the prefix's home-win frequency assigned to
+      the home team, the remaining probability split evenly between
+      draw and away win.
+
+    All four are reported side by side with identical metrics; the
+    numbers are whatever they are — a model that loses, loses here.
+    """
+    from services.api.elo import (INITIAL_RATING, elo_probabilities,
+                                 expected_score, K_FACTOR, HOME_ADVANTAGE)
+    minimum_training_matches = max(6, min(int(minimum_training_matches), 5000))
+    rows = clean_fixtures(fixtures, league_id)
+    models = ("poisson", "elo", "league_frequency", "home_win_prior")
+    outcomes = {name: [] for name in models}
+    skipped = 0
+    team = defaultdict(lambda: [0, 0, 0])
+    sum_home = sum_away = 0
+    elo_ratings = {}
+    outcome_counts = [0, 0, 0]  # home, draw, away over the prefix
+
+    def absorb(row):
+        nonlocal sum_home, sum_away
+        sum_home += row["home_score"]; sum_away += row["away_score"]
+        home, away = team[row["home_id"]], team[row["away_id"]]
+        home[0] += 1; home[1] += row["home_score"]; home[2] += row["away_score"]
+        away[0] += 1; away[1] += row["away_score"]; away[2] += row["home_score"]
+        rating_home = elo_ratings.setdefault(row["home_id"], INITIAL_RATING)
+        rating_away = elo_ratings.setdefault(row["away_id"], INITIAL_RATING)
+        expected = expected_score(rating_home, rating_away, HOME_ADVANTAGE)
+        actual = (1.0 if row["home_score"] > row["away_score"] else
+                  0.5 if row["home_score"] == row["away_score"] else 0.0)
+        delta = K_FACTOR * (actual - expected)
+        elo_ratings[row["home_id"]] = rating_home + delta
+        elo_ratings[row["away_id"]] = rating_away - delta
+        outcome_counts[0 if actual == 1.0 else 1 if actual == 0.5 else 2] += 1
+
+    for row in rows[:minimum_training_matches]:
+        absorb(row)
+    for index in range(minimum_training_matches, len(rows)):
+        target = rows[index]
+        try:
+            poisson = _prefix_probabilities(
+                index, sum_home, sum_away,
+                team[target["home_id"]], team[target["away_id"]])
+        except ValueError:
+            skipped += 1
+            absorb(target)
+            continue
+        actual_index = (0 if target["home_score"] > target["away_score"] else
+                        2 if target["home_score"] < target["away_score"] else 1)
+        prefix_draw_rate = outcome_counts[1] / index if index else 0.0
+        elo = elo_probabilities(
+            elo_ratings.get(target["home_id"], INITIAL_RATING),
+            elo_ratings.get(target["away_id"], INITIAL_RATING),
+            prefix_draw_rate)
+        smoothed = [(count + 1) / (index + 3) for count in outcome_counts]
+        home_prior_home = smoothed[0]
+        vectors = {
+            "poisson": [poisson["home_win"] / 100, poisson["draw"] / 100,
+                        poisson["away_win"] / 100],
+            "elo": [elo["home_win"], elo["draw"], elo["away_win"]],
+            "league_frequency": smoothed,
+            "home_win_prior": [home_prior_home, (1 - home_prior_home) / 2,
+                               (1 - home_prior_home) / 2],
+        }
+        for name in models:
+            outcomes[name].append(_score(vectors[name], actual_index))
+        absorb(target)
+    n = len(outcomes["poisson"])
+    return {
+        "evaluation": "chronological_walk_forward_model_comparison",
+        "league_id": league_id,
+        "training_minimum": minimum_training_matches,
+        "test_predictions": n,
+        "skipped_predictions": skipped,
+        "test_set": "identical for every model: fixtures the Poisson model "
+                    "could predict from their chronological prefix",
+        "models": {
+            "poisson": {"metrics": _summarise(outcomes["poisson"]),
+                        "description": "Independent Poisson goal model (attack/defence strengths shrunk to league means)."},
+            "elo": {"metrics": _summarise(outcomes["elo"]),
+                    "description": "Elo expected score (K=20, home advantage +60) split around the prefix draw frequency."},
+            "league_frequency": {"metrics": _summarise(outcomes["league_frequency"]),
+                                 "description": "Naive baseline: the prefix's own outcome frequencies, add-one smoothed."},
+            "home_win_prior": {"metrics": _summarise(outcomes["home_win_prior"]),
+                               "description": "Naive baseline: prefix home-win frequency on the home team, remainder split evenly."},
+        },
+        "metrics": _summarise(outcomes["poisson"]),
+        "methodology": "Each test fixture is predicted by every model using only fixtures earlier in chronological order; model state updates happen after prediction. Same fixtures, same metrics, no selective reporting.",
         "warning": "Metrics are meaningful only with a sufficiently large, representative, non-demo history. They are not a guarantee of future performance.",
     }
