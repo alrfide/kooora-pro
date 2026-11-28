@@ -465,3 +465,69 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .premium-panel{border:1px solid var(--line-strong);border-radius:14px;padding:16px;margin:0 0 16px;background:var(--panel)}
 .premium-panel h3{margin:0 0 8px}
 .premium-panel button{margin-inline-end:8px}
+
+/* ============================================================
+   Iteration 52 — Kooora-style grouped match feed: sticky filter
+   tabs, league groups with sticky headers, dense match rows,
+   live-now strip. Stadium Night tokens only; no new palette.
+   ============================================================ */
+.feed{display:flex;flex-direction:column;gap:18px}
+.feed-tabs{position:sticky;top:76px;z-index:19;display:flex;gap:8px;overflow-x:auto;padding:10px 2px;background:var(--header-bg);backdrop-filter:blur(10px);scrollbar-width:none}
+.feed-tabs::-webkit-scrollbar{display:none}
+.feed-tab{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:999px;background:var(--panel);color:var(--white);font:inherit;font-size:14px;font-weight:700;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.feed-tab:hover{border-color:var(--green)}
+.feed-tab.is-active{background:var(--green);border-color:var(--green);color:var(--green-ink)}
+.feed-tab .tab-count{font-size:12px;font-weight:800;background:var(--panel-3);color:var(--white);border-radius:999px;padding:1px 8px}
+.feed-tab.is-active .tab-count{background:rgba(4,22,13,.22);color:var(--green-ink)}
+.feed-tab .tab-count:empty{display:none}
+.live-strip{border:1px solid rgba(255,82,82,.45);border-radius:var(--radius);background:linear-gradient(180deg,rgba(255,82,82,.10),var(--panel) 70%);padding:12px 14px}
+.live-strip-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.live-strip-head h3{margin:0;font-size:16px}
+.live-count{background:var(--live);color:#fff;font-size:12px;font-weight:800;border-radius:999px;padding:1px 9px}
+.live-dot{width:9px;height:9px;border-radius:50%;background:var(--live);box-shadow:0 0 0 0 rgba(255,82,82,.55);animation:livepulse 1.6s ease-out infinite;flex:none}
+@keyframes livepulse{0%{box-shadow:0 0 0 0 rgba(255,82,82,.55)}70%{box-shadow:0 0 0 8px rgba(255,82,82,0)}100%{box-shadow:0 0 0 0 rgba(255,82,82,0)}}
+.live-strip-scroll{display:flex;gap:10px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.live-strip-scroll::-webkit-scrollbar{display:none}
+.live-chip{flex:none;display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-height:44px;border:1px solid var(--line-strong);border-radius:12px;background:var(--panel-2);color:var(--white);font:inherit;padding:9px 13px;cursor:pointer;text-align:start}
+.live-chip-teams{font-size:13.5px;font-weight:600}
+.live-chip-teams b{color:var(--green)}
+.live-chip-meta{font-size:12px;color:var(--live);font-weight:700}
+.league-group{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden;content-visibility:auto;contain-intrinsic-size:auto 320px}
+.league-head{position:sticky;top:140px;z-index:5;display:flex;align-items:stretch;background:var(--panel-3);border-bottom:1px solid var(--line)}
+.league-toggle{flex:1;display:flex;align-items:center;gap:9px;min-height:44px;padding:10px 14px;background:none;border:0;color:var(--white);font:inherit;font-size:15px;font-weight:800;cursor:pointer;text-align:start}
+.league-count{font-size:12px;font-weight:800;background:var(--panel);border:1px solid var(--line-strong);border-radius:999px;padding:1px 9px;color:var(--muted)}
+.league-chev{margin-inline-start:auto;color:var(--muted);font-size:13px}
+.league-link{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--green);text-decoration:none;font-size:17px;border-inline-start:1px solid var(--line)}
+.league-group.is-collapsed .league-rows{display:none}
+.league-group.is-collapsed .league-head{border-bottom:0}
+.league-rows{display:flex;flex-direction:column}
+.match-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.match-row:last-child{border-bottom:0}
+.match-open{flex:1;display:flex;align-items:center;gap:12px;min-height:56px;padding:9px 14px;background:none;border:0;color:var(--white);font:inherit;cursor:pointer;text-align:start;transition:background .12s ease}
+.match-open:hover{background:var(--panel-2)}
+.row-teams{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
+.row-team{display:flex;align-items:center;gap:9px;min-width:0}
+.row-team-name{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-logo-fallback{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--panel-3);color:var(--muted);font-size:12px;font-weight:800;flex:none}
+.row-centre{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;flex:none}
+.row-score{font-size:16px;color:var(--white);letter-spacing:.04em}
+.row-time{font-size:15px;color:var(--green)}
+.row-minute{font-size:11.5px;color:var(--muted);font-weight:700}
+.match-row.is-live .row-minute{color:var(--live)}
+.row-meta{display:flex;align-items:center;padding-inline-end:12px;flex:none}
+.feed-empty{border:1px dashed var(--line-strong);border-radius:var(--radius);padding:26px 18px;text-align:center;color:var(--muted)}
+.feed-more{display:block;margin:16px auto 4px;min-height:44px;padding:10px 26px}
+#feed-sentinel{height:1px}
+.skeleton-groups{display:flex;flex-direction:column;gap:18px}
+.skeleton-group{padding:16px 18px}
+.league-list li{list-style:none}
+.league-list a{display:inline-flex;align-items:center;gap:9px;padding:10px 15px;border:1px solid var(--line-strong);border-radius:30px;color:var(--white);font-size:14px;font-weight:600;background:var(--panel);text-decoration:none;transition:border-color .15s ease,color .15s ease}
+.league-list a:hover{border-color:var(--green);color:var(--green)}
+.league-list a span{padding:0;border:0;background:none;color:var(--muted);font-size:12.5px;font-weight:600}
+@media(max-width:760px){
+ .feed-tabs{top:64px}
+ .league-head{top:128px}
+ .row-meta{display:none}
+ .row-team-name{font-size:13.5px}
+ .match-open{gap:9px;padding:8px 11px}
+}

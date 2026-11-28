@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """KOOORA PRO gateway: SQLite catalogue, licensed API-Football adapter and SSE updates."""
 from __future__ import annotations
-import hashlib, hmac, json, os, secrets, sqlite3, threading, time, urllib.parse, urllib.request
+import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, urllib.parse, urllib.request
 from datetime import date, timedelta
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -378,7 +378,30 @@ class Handler(SimpleHTTPRequestHandler):
   self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin')
   if widget_path: self.send_header('Content-Security-Policy','frame-ancestors *')
   else: self.send_header('X-Frame-Options','DENY')
-  self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()'); super().end_headers()
+  self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+  # Iteration 52: static-asset caching. API JSON already sets no-store via
+  # send_json before end_headers runs, and dynamic HTML must stay fresh, so
+  # a Cache-Control is added ONLY when the response does not already carry
+  # one, the status line is 200, and the path is a known static asset.
+  try:
+   _hdrs=b''.join(self._headers_buffer).decode('latin-1') if getattr(self,'_headers_buffer',None) else ''
+   if 'cache-control' not in _hdrs.lower():
+    _status_ok=False
+    for _chunk in (self._headers_buffer or []):
+     if _chunk.startswith(b'HTTP/'):
+      _status_ok=b' 200 ' in _chunk; break
+    if _status_ok and self.command in ('GET','HEAD'):
+     _p=urllib.parse.urlparse(self.path).path
+     _cc=None
+     if _p=='/service-worker.js': _cc='no-cache'
+     elif _p in ('/app.js','/style.css','/manifest.webmanifest'): _cc='public, max-age=3600'
+     elif _p=='/teams-ar.json': _cc='public, max-age=86400'
+     elif _p.startswith('/icons/') or _p.startswith('/screenshots/') or _p.lower().endswith(('.png','.jpg','.jpeg','.svg','.webp','.ico')): _cc='public, max-age=604800'
+     elif re.fullmatch(r'/[0-9a-f]{32}\.txt',_p): _cc='public, max-age=86400'
+     if _cc: self.send_header('Cache-Control',_cc)
+  except Exception:
+   pass
+  super().end_headers()
  def send_json(self,obj,status=200):
   global HTTP_REQUESTS, HTTP_ERRORS
   with METRICS_LOCK:
