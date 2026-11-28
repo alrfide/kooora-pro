@@ -1,13 +1,21 @@
 # KOOORA PRO — standalone admin console image (Phase 2).
-# Build context: repository root. This image contains ONLY apps/admin and the
-# tiny proxy server; it never copies apps/web, so admin code cannot leak into
-# the public bundle. API authentication stays in the gateway.
+# Build context: repository root. This image contains apps/admin, the admin
+# proxy server and the shared gateway modules the proxy imports (env, db,
+# http, persistence.store); it never copies apps/web, so admin code cannot
+# leak into the public bundle. API authentication stays in the gateway.
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8081 \
     API_UPSTREAM=http://127.0.0.1:8080
 WORKDIR /app
 COPY apps/admin ./apps/admin
 COPY services/api/admin ./services/api/admin
+COPY services/__init__.py ./services/__init__.py
+COPY services/api/__init__.py ./services/api/__init__.py
+COPY services/api/env.py ./services/api/env.py
+COPY services/api/db.py ./services/api/db.py
+COPY services/api/http ./services/api/http
+COPY services/api/persistence/__init__.py ./services/api/persistence/__init__.py
+COPY services/api/persistence/store.py ./services/api/persistence/store.py
 RUN useradd --create-home --uid 10002 kooora-admin \
  && chown -R kooora-admin:kooora-admin /app
 USER kooora-admin
