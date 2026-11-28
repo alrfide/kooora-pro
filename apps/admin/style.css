@@ -30,7 +30,12 @@
   --shadow:0 10px 30px rgba(0,0,0,.35);
   --shadow-lg:0 18px 55px rgba(0,0,0,.5);
   --radius:14px;
-  --font:"Inter",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
+  --font:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
+  /* Stage 2 tokens: gold accent, formal aliases, scales */
+  --gold:#e9b44c;--gold-ink:#221a04;--gold-soft:rgba(233,180,76,.13);
+  --text:#eef6fb;--surface-muted:#1c2f45;--panel-soft:rgba(255,255,255,.03);
+  --radius-sm:9px;--radius-lg:18px;--shadow-sm:0 4px 14px rgba(0,0,0,.28);
+  --fs-xs:12px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:22px;--fs-2xl:30px;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -338,6 +343,7 @@ html[data-theme="light"]{
   --shadow:0 10px 30px rgba(13,34,51,.1);--shadow-lg:0 18px 55px rgba(13,34,51,.22);
 }
 html[data-theme="light"] .card.is-live .badge{color:#fff}
+html[data-theme="light"]{--gold:#a87b14;--text:#0d2233;--surface-muted:#dde7ec;--panel-soft:rgba(13,34,51,.04)}
 html[data-theme="light"] .match-open{background:var(--green-soft)}
 @media(prefers-color-scheme:light){
   html[data-theme="system"]{
@@ -350,6 +356,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
     --shadow:0 10px 30px rgba(13,34,51,.1);--shadow-lg:0 18px 55px rgba(13,34,51,.22);
   }
   html[data-theme="system"] .card.is-live .badge{color:#fff}
+  html[data-theme="system"]{--gold:#a87b14;--text:#0d2233;--surface-muted:#dde7ec;--panel-soft:rgba(13,34,51,.04)}
 }
 
 /* ITERATION 35: mobile performance and accessibility refinements. */
