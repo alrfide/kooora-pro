@@ -53,6 +53,12 @@ const DAY_FILTERS={yesterday:-1,today:0,tomorrow:1};
 function filterMatches(items,filter,todayStr){if(filter==='live')return items.filter(isLiveMatch);if(filter==='results')return items.filter(isFinishedMatch);if(filter==='today')return items.filter(m=>localDayStr(m.kickoff)===todayStr);if(filter==='yesterday'||filter==='tomorrow'){const target=dayOffsetStr(todayStr,DAY_FILTERS[filter]);return items.filter(m=>localDayStr(m.kickoff)===target);}if(filter==='upcoming')return items.filter(m=>!isLiveMatch(m)&&!isFinishedMatch(m));return items.slice();}
 /* Stage 4: day tabs read the full stored day via /api/matches?from&to. */
 async function ensureDayFeed(dateStr){if(feedDayCache[dateStr]!==undefined)return;feedDayCache[dateStr]='loading';try{const r=await fetch(`/api/matches?from=${dateStr}&to=${dateStr}&limit=250`,{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'API '+r.status);feedDayCache[dateStr]=Array.isArray(d.items)?d.items:[];}catch(_){feedDayCache[dateStr]='error';}if(feedData)renderFeed();}
+/* The retry registry must be declared BEFORE its first assignment below:
+   assigning to a const in its temporal dead zone throws a ReferenceError
+   that aborts the whole script evaluation (this exact bug froze the site
+   for every visitor after redesign Stage 4 — see
+   tests/unit/test_frontend_performance.py::test_retry_registry_declared_before_use). */
+const retryActions={};
 retryActions.dayFeed=()=>{if(DAY_FILTERS[feedFilter]===undefined)return;delete feedDayCache[dayOffsetStr(localDayStr(new Date()),DAY_FILTERS[feedFilter])];renderFeed();};
 function applyFeedFilters(list){let out=list;if(feedLeague)out=out.filter(m=>leagueKeyOf(m)===feedLeague);if(feedCountry)out=out.filter(m=>(m.country||'')===feedCountry);if(feedQuery)out=out.filter(m=>((m.home||'')+' '+(m.away||'')).toLowerCase().includes(feedQuery)||(teamName(m.home)+' '+teamName(m.away)).toLowerCase().includes(feedQuery));return out;}
 function populateFeedFilters(list){const lsel=document.querySelector('#feed-league'),csel=document.querySelector('#feed-country');if(lsel){const groups=groupMatches(list,currentLang);const sig=groups.map(g=>g.key).join('|');if(lsel.dataset.sig!==sig){lsel.dataset.sig=sig;lsel.innerHTML=`<option value="">${esc(t('feedAllLeagues'))}</option>`+groups.map(g=>`<option value="${esc(g.key)}">${esc(leagueName(g.items[0]))}</option>`).join('');}lsel.value=groups.some(g=>g.key===feedLeague)?feedLeague:'';feedLeague=lsel.value;}
@@ -111,7 +117,6 @@ function feedSkeletonHtml(){return '<div class="skeleton-groups" aria-hidden="tr
 function freshnessHtml(data){if(!data||(data.updated_at==null&&!data.stale))return '';const when=data.updated_at?new Date(data.updated_at*1000).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'}):'';const stale=!!data.stale;return `<span class="freshness${stale?' is-stale':''}" role="status">${stale?'⚠ ':''}${esc(t('updatedWord'))}${when?' · '+esc(when):''}${stale?' · '+esc(t('staleWord')):''}</span>`;}
 function errorStateHtml(message,retryKey){return `<div class="error-state" role="alert"><p>${esc(t('loadErrorWord'))}${message?` <small>${esc(message)}</small>`:''}</p>${retryKey?`<button type="button" class="retry-btn" data-retry="${esc(retryKey)}">${esc(t('retryWord'))}</button>`:''}</div>`;}
 function linesSkeletonHtml(n){return '<div class="skeleton-lines" aria-hidden="true">'+('<div class="skel-line w80"></div><div class="skel-line w60"></div><div class="skel-line w40"></div>').repeat(n||1)+'</div>';}
-const retryActions={};
 document.addEventListener('click',event=>{const b=event.target.closest('[data-retry]');if(!b)return;const fn=retryActions[b.dataset.retry];if(fn){event.preventDefault();fn();}});
 const MATCH_CACHE_KEY='kooora-public-matches-v1';
 const MATCH_CACHE_MAX_AGE=5*60*1000;

@@ -20,6 +20,17 @@ class FrontendPerformanceTests(unittest.TestCase):
         self.assertIn("scheduleMatchRefresh()", app)
         self.assertIn("visibilityState==='visible'", app)
 
+    def test_retry_registry_declared_before_use(self):
+        # Regression guard for the Stage 4 TDZ freeze: assigning
+        # retryActions.dayFeed before `const retryActions={}` threw a
+        # ReferenceError during initial evaluation and killed the whole
+        # boot for every visitor (site rendered headings only, no data).
+        app = (ROOT / "apps" / "web" / "app.js").read_text(encoding="utf-8")
+        declared = app.index("const retryActions={}")
+        first_use = app.index("retryActions.")
+        self.assertLess(declared, first_use,
+                        "retryActions must be declared before its first assignment")
+
     def test_service_worker_cache_version_was_bumped(self):
         worker = (ROOT / "apps" / "web" / "service-worker.js").read_text(encoding="utf-8")
         self.assertIn("kooora-pro-shell-v47", worker)
