@@ -11,6 +11,7 @@
     "apps/web/views/news.js": 12000,
     "apps/web/views/transfers.js": 11000,
     "apps/web/views/stats.js": 9000,
+    "apps/web/views/account.js": 26000,
     "apps/web/style.css": 40000,
     "apps/web/index.html": 22000,
     "apps/web/monetization.js": 6000,

@@ -6,9 +6,25 @@
    invented: sections without data render an honest empty state. There is
    no view-count analytics, so there is no "most watched" section — the
    community block ranks posts by their real likes and comments instead. */
-Object.assign(dict.en,{homeToday:"Today's matches",homeLiveEmpty:'No live matches right now.',homeNoToday:'No matches are scheduled for today.',homeAllMatches:'All matches',homeViewAll:'View all',homeFeatured:'Featured',homeUpcoming:'Big matches coming up',homeUpcomingEmpty:'No upcoming fixtures are stored yet.',homeAssists:'Top assists',homeStoredBasis:'Based on stored records only',homeNoStandings:'No final match results stored.',homeNoScorers:'No recorded goals available.',homeNoAssists:'No recorded assists available.',colClub:'Club',homeFullStats:'Full tables & stats',homeTransfers:'Latest transfers',homeTransfersEmpty:'No transfer records yet. This section only shows editorially reviewed transfer records — nothing is invented.',homeTransfersNote:'Reviewed transfer records only; fees are shown only when recorded.',transferType_permanent:'Permanent',transferType_loan:'Loan',transferType_free:'Free transfer',transferType_unknown:'Undisclosed',homeBuzz:'Most discussed in the community',homeBuzzEyebrow:'COMMUNITY PULSE',homeBuzzNote:'Ranked by real likes and comments on community posts.',homeBuzzEmpty:'No community activity yet — be the first to post.',homeLikes:'likes',homeComments:'comments'});
-Object.assign(dict.ar,{homeToday:'مباريات اليوم',homeLiveEmpty:'لا توجد مباريات مباشرة الآن.',homeNoToday:'لا توجد مباريات مجدولة اليوم.',homeAllMatches:'كل المباريات',homeViewAll:'عرض الكل',homeFeatured:'مميز',homeUpcoming:'أهم المباريات القادمة',homeUpcomingEmpty:'لا توجد مباريات قادمة مخزنة بعد.',homeAssists:'أفضل صانعي الأهداف',homeStoredBasis:'بناءً على السجلات المخزنة فقط',homeNoStandings:'لا توجد نتائج نهائية مخزنة.',homeNoScorers:'لا توجد أهداف مسجلة متاحة.',homeNoAssists:'لا توجد تمريرات حاسمة مسجلة متاحة.',colClub:'النادي',homeFullStats:'الجداول والإحصائيات كاملة',homeTransfers:'أحدث الانتقالات',homeTransfersEmpty:'لا توجد سجلات انتقالات بعد. يعرض هذا القسم فقط سجلات الانتقالات المراجعة تحريرياً — لا شيء مخترع.',homeTransfersNote:'سجلات انتقالات مراجعة فقط؛ تُعرض الرسوم فقط عند تسجيلها.',transferType_permanent:'انتقال دائم',transferType_loan:'إعارة',transferType_free:'انتقال حر',transferType_unknown:'غير معلن',homeBuzz:'الأكثر نقاشاً في المجتمع',homeBuzzEyebrow:'نبض المجتمع',homeBuzzNote:'مرتبة حسب الإعجابات والتعليقات الحقيقية على منشورات المجتمع.',homeBuzzEmpty:'لا نشاط في المجتمع بعد — كن أول من ينشر.',homeLikes:'إعجاب',homeComments:'تعليق'});
-const homeData={news:null,standings:null,scorers:null,assists:null,transfers:null,buzz:null,errors:{}};
+Object.assign(dict.en,{homeYourTeams:'Your teams',homeToday:"Today's matches",homeLiveEmpty:'No live matches right now.',homeNoToday:'No matches are scheduled for today.',homeAllMatches:'All matches',homeViewAll:'View all',homeFeatured:'Featured',homeUpcoming:'Big matches coming up',homeUpcomingEmpty:'No upcoming fixtures are stored yet.',homeAssists:'Top assists',homeStoredBasis:'Based on stored records only',homeNoStandings:'No final match results stored.',homeNoScorers:'No recorded goals available.',homeNoAssists:'No recorded assists available.',colClub:'Club',homeFullStats:'Full tables & stats',homeTransfers:'Latest transfers',homeTransfersEmpty:'No transfer records yet. This section only shows editorially reviewed transfer records — nothing is invented.',homeTransfersNote:'Reviewed transfer records only; fees are shown only when recorded.',transferType_permanent:'Permanent',transferType_loan:'Loan',transferType_free:'Free transfer',transferType_unknown:'Undisclosed',homeBuzz:'Most discussed in the community',homeBuzzEyebrow:'COMMUNITY PULSE',homeBuzzNote:'Ranked by real likes and comments on community posts.',homeBuzzEmpty:'No community activity yet — be the first to post.',homeLikes:'likes',homeComments:'comments'});
+Object.assign(dict.ar,{homeYourTeams:'فرقك',homeToday:'مباريات اليوم',homeLiveEmpty:'لا توجد مباريات مباشرة الآن.',homeNoToday:'لا توجد مباريات مجدولة اليوم.',homeAllMatches:'كل المباريات',homeViewAll:'عرض الكل',homeFeatured:'مميز',homeUpcoming:'أهم المباريات القادمة',homeUpcomingEmpty:'لا توجد مباريات قادمة مخزنة بعد.',homeAssists:'أفضل صانعي الأهداف',homeStoredBasis:'بناءً على السجلات المخزنة فقط',homeNoStandings:'لا توجد نتائج نهائية مخزنة.',homeNoScorers:'لا توجد أهداف مسجلة متاحة.',homeNoAssists:'لا توجد تمريرات حاسمة مسجلة متاحة.',colClub:'النادي',homeFullStats:'الجداول والإحصائيات كاملة',homeTransfers:'أحدث الانتقالات',homeTransfersEmpty:'لا توجد سجلات انتقالات بعد. يعرض هذا القسم فقط سجلات الانتقالات المراجعة تحريرياً — لا شيء مخترع.',homeTransfersNote:'سجلات انتقالات مراجعة فقط؛ تُعرض الرسوم فقط عند تسجيلها.',transferType_permanent:'انتقال دائم',transferType_loan:'إعارة',transferType_free:'انتقال حر',transferType_unknown:'غير معلن',homeBuzz:'الأكثر نقاشاً في المجتمع',homeBuzzEyebrow:'نبض المجتمع',homeBuzzNote:'مرتبة حسب الإعجابات والتعليقات الحقيقية على منشورات المجتمع.',homeBuzzEmpty:'لا نشاط في المجتمع بعد — كن أول من ينشر.',homeLikes:'إعجاب',homeComments:'تعليق'});
+const homeData={news:null,standings:null,scorers:null,assists:null,transfers:null,buzz:null,personal:null,errors:{}};
+let homePersonalFor=null,homePersonalBusy=false;
+function homePersonalHtml(){
+ if(typeof fanToken==='undefined'||!fanToken)return '';
+ if(homePersonalFor!==fanToken){loadHomePersonal();return '';}
+ const d=homeData.personal;
+ if(!d||!d.personalized||!(d.items||[]).length)return '';
+ return `<div class="home-block">${homeHead('YOUR FOOTBALL',t('homeYourTeams'),'#fan',t('homeViewAll'))}<div class="fan-list">${d.items.slice(0,4).map(m=>`<article class="fan-item"><strong>${esc(teamName(m.home))} vs ${esc(teamName(m.away))}</strong><span>${esc(leagueName(m))}</span><small>${esc(m.kickoff||'')} · ${esc(label(m.status))}</small></article>`).join('')}</div></div>`;
+}
+async function loadHomePersonal(){
+ if(homePersonalBusy||typeof fanFetch==='undefined')return;homePersonalBusy=true;
+ const token=fanToken;
+ try{const r=await fanFetch('/api/personalized/home');const d=await r.json();homeData.personal=r.ok?d:{items:[]};}
+ catch(e){homeData.personal={items:[]};}
+ homePersonalFor=token;homePersonalBusy=false;
+ if(homeMounted)homeRenderAll();
+}
 let homeMounted=false;
 function homeLocale(){return currentLang==='ar'?'ar':(document.documentElement.lang||'en');}
 function homeHead(eyebrow,title,linkHref,linkText){
@@ -118,7 +134,7 @@ function homeBuzzHtml(){
 }
 function homeRenderAll(){
  const root=document.querySelector('#home-root');if(!root)return;
- root.innerHTML=homeLiveHtml()+homeTodayHtml()+homeLeaguesHtml()+homeNewsHtml()+homeUpcomingHtml()
+ root.innerHTML=homeLiveHtml()+homeTodayHtml()+homePersonalHtml()+homeLeaguesHtml()+homeNewsHtml()+homeUpcomingHtml()
   +`<div class="home-block"><div class="home-grid">${homeStandingsHtml()}${homeScorersHtml()}${homeAssistsHtml()}</div></div>`
   +homeTransfersHtml()+homeBuzzHtml();
 }

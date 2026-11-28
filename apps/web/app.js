@@ -67,7 +67,7 @@ function teamName(name){if(currentLang==='ar'&&teamsAr&&name&&teamsAr[name])retu
 function leagueName(m){const key=m?leagueKeyOf(m):null;const e=key&&LEAGUE_NAMES[key];if(e)return currentLang==='ar'?(e.ar||e.en):e.en;return (m&&m.league)||'';}
 function countryName(m){if(currentLang==='ar'&&m&&m.country)return COUNTRY_AR[m.country]||m.country;return (m&&m.country)||'';}
 function ensureTeamsAr(){if(currentLang!=='ar'||teamsAr||teamsArPending)return;teamsArPending=fetch('/teams-ar.json').then(r=>r.ok?r.json():null).then(d=>{if(d&&typeof d==='object'){teamsAr=d;if(feedData){renderFeed();renderHome();}}}).catch(()=>{});}
-function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();if(window.KoooraMatch)window.KoooraMatch.refresh();if(window.KoooraLeague)window.KoooraLeague.refresh();if(window.KoooraTeam)window.KoooraTeam.refresh();if(window.KoooraPlayer)window.KoooraPlayer.refresh();if(window.KoooraTransfers)window.KoooraTransfers.refresh();if(window.KoooraStats)window.KoooraStats.refresh();}
+function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();if(window.KoooraMatch)window.KoooraMatch.refresh();if(window.KoooraLeague)window.KoooraLeague.refresh();if(window.KoooraTeam)window.KoooraTeam.refresh();if(window.KoooraPlayer)window.KoooraPlayer.refresh();if(window.KoooraTransfers)window.KoooraTransfers.refresh();if(window.KoooraStats)window.KoooraStats.refresh();if(window.KoooraAccount)window.KoooraAccount.refresh();}
 
 const select=document.querySelector('#language');langs.forEach(l=>{let o=document.createElement('option');o.value=l;o.textContent=names[l];select.append(o)});
 function setLang(l){if(!langs.includes(l))l='en';currentLang=l;localStorage.setItem('kooora-lang',l);select.value=l;document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';const d=dict[l]||dict.en;document.querySelectorAll('[data-i]').forEach(e=>{const v=d[e.dataset.i]??dict.en[e.dataset.i];if(v!=null)e.innerHTML=v;});ensureTeamsAr();rerenderDynamic();}
@@ -195,18 +195,25 @@ let fanToken=localStorage.getItem('kooora-fan-token')||sessionStorage.getItem('k
 const fanAuth=document.querySelector('#fan-auth'),fanWorkspace=document.querySelector('#fan-workspace');
 async function fanFetch(path,opts={}){return fetch(path,{...opts,headers:{'Content-Type':'application/json','Authorization':'Bearer '+fanToken,...opts.headers}});}
 function fanMessage(message){document.querySelector('#fan-state').textContent=message;}
-async function loadFanWorkspace(){if(!fanToken)return;const meResponse=await fanFetch('/api/account/me');if(!meResponse.ok){fanToken='';sessionStorage.removeItem('kooora-fan-token');localStorage.removeItem('kooora-fan-token');return;}const me=await meResponse.json();fanAuth.hidden=true;fanWorkspace.hidden=false;document.querySelector('#fan-identity').textContent=`Signed in as ${me.username}`;
- const [teamsResponse,leaguesResponse,favoritesResponse,notificationsResponse,prefsResponse,personalResponse]=await Promise.all([fetch('/api/catalog/teams'),fetch('/api/catalog/leagues'),fanFetch('/api/favorites'),fanFetch('/api/notifications'),fanFetch('/api/notification-preferences'),fanFetch('/api/personalized/home')]);
- const [teams,leagues,favorites,notifications,prefs,personal]=await Promise.all([teamsResponse.json(),leaguesResponse.json(),favoritesResponse.json(),notificationsResponse.json(),prefsResponse.json(),personalResponse.json()]);
- const select=document.querySelector('#favorite-team');select.innerHTML='<option value="">Choose a team</option>'+teams.items.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
- const leagueSelect=document.querySelector('#favorite-league');leagueSelect.innerHTML='<option value="">Choose a competition</option>'+leagues.items.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
- document.querySelector('#favorite-list').innerHTML=favorites.items.length?favorites.items.map(f=>{const entity=f.entity_type==='team'?teams.items.find(t=>t.id===f.entity_id):leagues.items.find(x=>x.id===f.entity_id);return `<article class="fan-item"><span>${esc(entity?.name||f.entity_id)} · ${esc(f.entity_type)}</span><button type="button" data-unfollow="${esc(f.entity_id)}" data-type="${esc(f.entity_type)}">Unfollow</button></article>`}).join(''):'No followed teams or competitions yet.';
- const personalized=document.querySelector('#personalized-matches');
- document.querySelector('#personalized-note').textContent=personal.personalized?'A feed built from the teams and competitions you follow.':'Follow teams to personalize this feed.';
- personalized.innerHTML=personal.items.length?personal.items.map(m=>`<article class="fan-item"><strong>${esc(teamName(m.home))} vs ${esc(teamName(m.away))}</strong><span>${esc(leagueName(m))}</span><small>${esc(m.kickoff||'')} · ${esc(label(m.status))}</small></article>`).join(''):'No matching fixtures in the currently stored catalogue.';
- document.querySelector('#fan-notifications').innerHTML=notifications.items.length?notifications.items.map(n=>`<article class="fan-item ${n.read_at?'':'unread'}"><strong>${esc(n.title)}</strong><span>${esc(n.body)}</span><small>${esc(new Date(n.created_at*1000).toLocaleString())}</small></article>`).join(''):'No notifications yet.';
- for(const [key,value] of Object.entries(prefs.preferences||{})){const input=document.querySelector(`.fan-preferences [name="${key}"]`);if(input)input.checked=!!value;}
+/* Stage 7: fan account = lazy module views/account.js; loadFanWorkspace is its bridge. */
+let accountModuleRequested=false,fanObserverStarted=false;
+function loadAccountModule(){
+ if(window.KoooraAccount){window.KoooraAccount.mount();return;}
+ if(accountModuleRequested)return;accountModuleRequested=true;
+ const script=document.createElement('script');script.src='/views/account.js';
+ script.onload=()=>{if(window.KoooraAccount)window.KoooraAccount.mount();};
+ script.onerror=()=>{accountModuleRequested=false;const w=document.querySelector('#fan-workspace');if(w&&fanToken){w.hidden=false;w.innerHTML=errorStateHtml('','account');}};
+ document.head.appendChild(script);
 }
+function loadFanWorkspace(){
+ if(window.KoooraAccount||fanToken){loadAccountModule();return;}
+ if(fanObserverStarted)return;fanObserverStarted=true;
+ const section=document.querySelector('#fan');if(!section)return;
+ if(!('IntersectionObserver' in window)){loadAccountModule();return;}
+ const fio=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){fio.disconnect();loadAccountModule();}},{rootMargin:'240px'});
+ fio.observe(section);
+}
+retryActions.account=()=>{if(window.KoooraAccount)window.KoooraAccount.mount(true);else{accountModuleRequested=false;loadAccountModule();}};
 async function fanAuthSubmit(event,path){event.preventDefault();const values=Object.fromEntries(new FormData(event.currentTarget).entries());try{const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});const data=await response.json();if(!response.ok)throw Error(data.error||'Account request failed');fanToken=data.token;localStorage.setItem('kooora-fan-token',fanToken);sessionStorage.setItem('kooora-fan-token',fanToken);fanMessage('');await loadFanWorkspace();}catch(error){fanMessage(error.message);}}
 document.querySelector('#fan-register').addEventListener('submit',e=>fanAuthSubmit(e,'/api/auth/register'));
 document.querySelector('#fan-login').addEventListener('submit',e=>fanAuthSubmit(e,'/api/auth/login'));

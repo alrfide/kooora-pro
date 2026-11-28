@@ -19,7 +19,7 @@
     "transfers": {"root": "#transfers", "renderer": "loadTransfersView", "state": "transfersData", "bundle": "views/transfers.js"},
     "club-hub": {"root": "#club-hub", "renderer": "openTeamHub", "state": "clubHubData", "bundle": "views/team.js"},
     "community": {"root": "#community", "renderer": "communityLoadPosts", "state": "communityData", "bundle": "app.js"},
-    "fan": {"root": "#fan", "renderer": "loadFanWorkspace", "state": "fanData", "bundle": "app.js"},
+    "fan": {"root": "#fan", "renderer": "loadFanWorkspace", "state": "fanData", "bundle": "views/account.js"},
     "about": {"root": "#about", "renderer": "static", "state": null, "bundle": "index.html"}
   },
   "overlays": {
