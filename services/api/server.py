@@ -720,6 +720,9 @@ class Handler(SimpleHTTPRequestHandler):
   matches,matches_by_id,teams,leagues,players,store=self._seo_context()
   league=leagues.get(slug)
   if not league:
+   alias=seo_pages.LEAGUE_SLUG_ALIASES.get(slug)
+   if alias:league=leagues.get(alias)
+  if not league:
    return self.send_text(seo_pages.render_not_found(base,'بطولة'),'text/html; charset=utf-8',status=404)
   table=None; table_source=''
   slug_espn=league.get('espn_slug')

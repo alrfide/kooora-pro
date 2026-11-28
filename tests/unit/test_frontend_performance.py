@@ -44,6 +44,16 @@ class FrontendPerformanceTests(unittest.TestCase):
         self.assertIn("AbortController", body)
         self.assertIn("controller.abort()", body)
 
+    def test_league_page_links_use_stored_name_not_localized(self):
+        # League page URLs must be built from the raw stored (English)
+        # league name: the server's league directory is keyed by it.
+        # Slugifying the LOCALIZED display name produced Arabic slugs
+        # that 404'd (owner screenshot: the Saudi league page).
+        for rel in ("apps/web/app.js", "apps/web/views/home.js"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("leagueSlugFor(leagueName(", src,
+                             f"{rel} must not slugify the localized league name")
+
     def test_service_worker_cache_version_was_bumped(self):
         worker = (ROOT / "apps" / "web" / "service-worker.js").read_text(encoding="utf-8")
         self.assertIn("kooora-pro-shell-v48", worker)

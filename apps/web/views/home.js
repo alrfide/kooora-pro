@@ -48,7 +48,7 @@ function homeLeaguesHtml(){
  if(!feedData)return '';
  const groups=groupMatches(feedData.items||[],currentLang);
  if(!groups.length)return '';
- const chips=groups.map(g=>{const m=g.items[0];return `<a class="chip" href="/league/${esc(leagueSlugFor(leagueName(m)))}">${esc(leagueName(m))} · ${g.items.length}</a>`;}).join('');
+ const chips=groups.map(g=>{const m=g.items[0];return `<a class="chip" href="/league/${esc(leagueSlugFor(m.league))}">${esc(leagueName(m))} · ${g.items.length}</a>`;}).join('');
  return `<div class="home-block">${homeHead(t('competitions'),t('leagues'),'#leagues',t('homeViewAll'))}<div class="home-leagues">${chips}</div></div>`;
 }
 function homeNewsCard(a,featured){

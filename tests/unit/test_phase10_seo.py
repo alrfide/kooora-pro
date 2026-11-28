@@ -165,5 +165,22 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["status"], "pass")
 
 
+class LeagueSlugAliasTests(unittest.TestCase):
+    def test_arabic_league_slugs_resolve_to_canonical(self):
+        # The app displays Arabic league names; URLs generated from the
+        # localized name (e.g. the Saudi league's Arabic slug) must heal
+        # to the canonical stored-name slug instead of 404ing.
+        from services.api import seo_pages
+        self.assertEqual(
+            seo_pages.LEAGUE_SLUG_ALIASES[seo_pages.slugify('الدوري السعودي للمحترفين')],
+            'saudi-pro-league')
+        self.assertEqual(
+            seo_pages.LEAGUE_SLUG_ALIASES[seo_pages.slugify('الدوري الإنجليزي الممتاز')],
+            'premier-league')
+        self.assertEqual(
+            seo_pages.LEAGUE_SLUG_ALIASES[seo_pages.slugify('دوري أبطال أوروبا')],
+            'uefa-champions-league')
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,6 +79,40 @@ def league_slug(league_id: Any) -> str:
     return slugify(value[len('league:'):] if value.startswith('league:') else value)
 
 
+# Localized league-name aliases. The web app displays Arabic league names
+# (its LEAGUE_NAMES map), and earlier builds generated /league/ URLs from
+# the LOCALIZED name, so Arabic slugs like the slugified form of
+# 'الدوري السعودي للمحترفين' exist in shared links and browser histories.
+# The directory is keyed by the stored (English) name slug; this map heals
+# those Arabic URLs by resolving them to the canonical slug instead of a
+# 404. Mirrors the client's LEAGUE_NAMES (en, ar) pairs.
+_LEAGUE_NAME_PAIRS = (
+    ('Premier League', 'الدوري الإنجليزي الممتاز'),
+    ('La Liga', 'الدوري الإسباني'),
+    ('Serie A', 'الدوري الإيطالي'),
+    ('Bundesliga', 'الدوري الألماني'),
+    ('Ligue 1', 'الدوري الفرنسي'),
+    ('UEFA Champions League', 'دوري أبطال أوروبا'),
+    ('MLS', 'الدوري الأمريكي'),
+    ('Saudi Pro League', 'الدوري السعودي للمحترفين'),
+    ('UEFA Europa League', 'الدوري الأوروبي'),
+    ('UEFA Conference League', 'دوري المؤتمر الأوروبي'),
+    ('Championship', 'دوري البطولة الإنجليزية'),
+    ('Eredivisie', 'الدوري الهولندي'),
+    ('Primeira Liga', 'الدوري البرتغالي'),
+    ('Süper Lig', 'الدوري التركي'),
+    ('Brasileirão Série A', 'الدوري البرازيلي'),
+    ('Liga Profesional', 'الدوري الأرجنتيني'),
+    ('Liga MX', 'الدوري المكسيكي'),
+    ('Copa Libertadores', 'كوبا ليبرتادوريس'),
+    ('Scottish Premiership', 'الدوري الاسكتلندي الممتاز'),
+    ('Belgian Pro League', 'الدوري البلجيكي'),
+    ('FA Cup', 'كأس الاتحاد الإنجليزي'),
+    ('Copa del Rey', 'كأس ملك إسبانيا'),
+)
+LEAGUE_SLUG_ALIASES = {slugify(ar): slugify(en) for en, ar in _LEAGUE_NAME_PAIRS}
+
+
 def player_id_for(name: Any, team: Any) -> str:
     """Player identity in this platform is (name, team) — the same key the
     profile API, top-scorers and ratings use."""
