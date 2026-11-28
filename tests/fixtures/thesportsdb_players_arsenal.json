@@ -1,0 +1,34 @@
+{
+ "player": [
+  {
+   "idPlayer": "34302046",
+   "idTeam": "133604",
+   "strPlayer": "Andre Annous",
+   "strPosition": "Forward",
+   "strNationality": "England",
+   "dateBorn": "2007-12-27",
+   "strTeam": "Arsenal",
+   "strThumb": "https://r2.thesportsdb.com/images/media/player/thumb/fc7ig91761780632.jpg"
+  },
+  {
+   "idPlayer": "34163698",
+   "idTeam": "133604",
+   "strPlayer": "Ben White",
+   "strPosition": "Right-Back",
+   "strNationality": "England",
+   "dateBorn": "1997-11-08",
+   "strTeam": "Arsenal",
+   "strThumb": "https://r2.thesportsdb.com/images/media/player/thumb/5mnqcl1628887228.jpg"
+  },
+  {
+   "idPlayer": "34172187",
+   "idTeam": "133604",
+   "strPlayer": "Bruno Guimarães",
+   "strPosition": "Defensive Midfield",
+   "strNationality": "Brazil",
+   "dateBorn": "1997-11-16",
+   "strTeam": "Arsenal",
+   "strThumb": "https://r2.thesportsdb.com/images/media/player/thumb/emzl1v1749155913.jpg"
+  }
+ ]
+}

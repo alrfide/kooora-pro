@@ -61,7 +61,7 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function label(s){const key=STATUS_LABEL_KEY[String(s||'').toUpperCase()];return key?t(key):(s||'');}
 function statusClass(m){const s=String(m.status||'').toLowerCase().replace(/[^a-z0-9]+/g,'-');const live=['1h','2h','ht','et','live'].includes(s)?' is-live':'';return 'st-'+s+live+(m.demo?' is-demo':'');}
 function logoImg(src,name){return src?`<img class="team-logo" src="${esc(src)}" alt="" width="26" height="26" loading="lazy" decoding="async" onerror="this.remove()">`:`<span class="team-logo team-logo-fallback" aria-hidden="true">${esc(String(name||'?').slice(0,1))}</span>`;}
-function rowHtml(m,locale){const live=isLiveMatch(m);const fin=isFinishedMatch(m);const centre=live?`<b class="row-score">${m.home_score??'–'} - ${m.away_score??'–'}</b><span class="row-minute">${m.minute!=null?esc(m.minute)+"&prime;":esc(label(m.status))}</span>`:fin?`<b class="row-score">${m.home_score??'–'} - ${m.away_score??'–'}</b><span class="row-minute">${esc(label(m.status))}</span>`:`<b class="row-time">${new Date(m.kickoff).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</b><span class="row-minute">${esc(label(m.status))}</span>`;return `<article class="match-row ${statusClass(m)}"><button class="match-open" data-match-id="${esc(m.id)}" aria-label="${esc(teamName(m.home))} vs ${esc(teamName(m.away))} — ${t('matchCentreBtn')}"><span class="row-teams"><span class="row-team">${logoImg(m.home_logo,m.home)}<span class="row-team-name">${esc(teamName(m.home))}</span></span><span class="row-team">${logoImg(m.away_logo,m.away)}<span class="row-team-name">${esc(teamName(m.away))}</span></span></span><span class="row-centre">${centre}</span></button><span class="row-meta"><span class="status ${statusClass(m)}">${esc(label(m.status))}${m.demo?' · '+t('demoBadge'):''}</span></span></article>`;}
+function rowHtml(m,locale){const live=isLiveMatch(m);const fin=isFinishedMatch(m);const centre=live?`<b class="row-score">${m.home_score??'–'} - ${m.away_score??'–'}</b><span class="row-minute">${m.minute!=null?esc(m.minute)+"&prime;":esc(label(m.status))}</span>`:fin?`<b class="row-score">${m.home_score??'–'} - ${m.away_score??'–'}</b><span class="row-minute">${esc(label(m.status))}</span>`:`<b class="row-time">${new Date(m.kickoff).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</b><span class="row-minute">${esc(label(m.status))}</span>`;return `<article class="match-row ${statusClass(m)}"><button class="match-open" data-match-id="${esc(m.id)}" aria-label="${esc(teamName(m.home))} vs ${esc(teamName(m.away))} — ${t('matchCentreBtn')}"><span class="row-teams"><span class="row-team">${logoImg(m.home_logo,m.home)}<span class="row-team-name team-link" data-team-hub="${esc('team:'+String(m.home||'').toLowerCase().replaceAll(' ','-'))}" title="صفحة النادي">${esc(teamName(m.home))}</span></span><span class="row-team">${logoImg(m.away_logo,m.away)}<span class="row-team-name team-link" data-team-hub="${esc('team:'+String(m.away||'').toLowerCase().replaceAll(' ','-'))}" title="صفحة النادي">${esc(teamName(m.away))}</span></span></span><span class="row-centre">${centre}</span></button><span class="row-meta"><span class="status ${statusClass(m)}">${esc(label(m.status))}${m.demo?' · '+t('demoBadge'):''}</span></span></article>`;}
 function liveStripHtml(items,locale){if(!items.length)return '';return `<section class="live-strip" aria-label="${esc(t('liveNow'))}"><div class="live-strip-head"><span class="live-dot" aria-hidden="true"></span><h3>${esc(t('liveNow'))}</h3><span class="live-count">${items.length}</span></div><div class="live-strip-scroll">${items.map(m=>`<button class="live-chip" data-match-id="${esc(m.id)}"><span class="live-chip-teams">${esc(teamName(m.home))} <b>${m.home_score??'–'}–${m.away_score??'–'}</b> ${esc(teamName(m.away))}</span><span class="live-chip-meta">${m.minute!=null?esc(m.minute)+"&prime;":esc(label(m.status))} · ${esc(leagueName(m))}</span></button>`).join('')}</div></section>`;}
 const GROUP_CHUNK=3;
 let renderedGroups=[],renderedGroupCount=0,groupObserver=null;
@@ -637,4 +637,39 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
  // Keep the existing account token across browser restarts; server expiry remains authoritative.
  const fanTokenNow=localStorage.getItem('kooora-fan-token');
  if(fanTokenNow&&!sessionStorage.getItem('kooora-fan-token'))sessionStorage.setItem('kooora-fan-token',fanTokenNow);
+ // --- Iteration 53: per-club hub (صفحة النادي) -------------------------
+ // Clicking any team name opens that club's own hub — profile, squad,
+ // fixtures and results in organised tabs — fed only by stored data
+ // from /api/teams/<id>/hub. Capture phase + stopPropagation keeps the
+ // click from also opening the match centre underneath.
+ const hubSection=document.querySelector('#club-hub');
+ const hubContent=document.querySelector('#club-hub-content');
+ function hubMatchRow(m){return `<div class="match-event"><span>${esc(teamName(m.home))} <b>${m.home_score??'–'} : ${m.away_score??'–'}</b> ${esc(teamName(m.away))}</span><small>${esc(m.league||'')} · ${esc(m.kickoff||'')} · ${esc(label(m.status))}${m.demo?' · DEMO':''}</small></div>`;}
+ async function openTeamHub(teamId){
+  if(!hubSection||!hubContent)return;
+  hubSection.hidden=false;hubContent.innerHTML='<p>جارٍ تحميل صفحة النادي…</p>';
+  hubSection.scrollIntoView({behavior:'smooth',block:'start'});
+  try{
+   const r=await fetch('/api/teams/'+encodeURIComponent(teamId)+'/hub');
+   const d=await r.json();if(!r.ok)throw Error(d.error||'Club hub unavailable');
+   const hub=d.item,team=hub.team,meta=team.metadata||{},s=hub.stats||{};
+   const form=(s.form||[]).map(f=>`<span class="hub-form hub-form-${esc(f)}">${esc(f)}</span>`).join(' ');
+   const overview=`<div class="hub-stats"><div><b>${esc(s.played??0)}</b><span>مباريات</span></div><div><b>${esc(s.won??0)}</b><span>فوز</span></div><div><b>${esc(s.drawn??0)}</b><span>تعادل</span></div><div><b>${esc(s.lost??0)}</b><span>خسارة</span></div><div><b>${esc(s.goals_for??0)}:${esc(s.goals_against??0)}</b><span>الأهداف</span></div><div><b>${esc(s.points??0)}</b><span>نقاط</span></div></div>${form?`<p>آخر النتائج: ${form}</p>`:''}${meta.venue?`<p>الملعب: <b>${esc(meta.venue)}</b>${meta.venue_location?` · ${esc(meta.venue_location)}`:''}</p>`:''}${meta.formed_year?`<p>سنة التأسيس: <b>${esc(meta.formed_year)}</b></p>`:''}${(hub.top_scorers||[]).length?`<h4>الهدافون (من البيانات المخزنة)</h4>${hub.top_scorers.map(x=>`<div class="match-event"><span>${esc(x.player)}</span><b>${esc(x.goals)}</b></div>`).join('')}`:''}<small>${esc(hub.stats_scope||'')}</small>`;
+   const squad=(hub.squad||[]).length?`<div class="hub-squad">${hub.squad.map(p=>`<div class="hub-player"><b>${p.number?esc(p.number)+' · ':''}${esc(p.name)}</b><span>${esc(p.position||'—')}${p.nationality?' · '+esc(p.nationality):''}</span><small>${p.appearances!=null?esc(p.appearances)+' مشاركة · ':''}${esc(p.source||'')}</small></div>`).join('')}</div>`:`<p>${esc(hub.squad_note||'لا توجد بيانات تشكيلة مخزنة لهذا النادي بعد.')}</p>`;
+   const fixtures=(hub.fixtures||[]).length?hub.fixtures.map(hubMatchRow).join(''):'<p>لا توجد مباريات قادمة مخزنة.</p>';
+   const results=(hub.results||[]).length?hub.results.map(hubMatchRow).join(''):'<p>لا توجد نتائج مخزنة.</p>';
+   hubContent.innerHTML=`<div class="profile-head"><div><div class="eyebrow">CLUB HUB</div><h3>${team.logo?`<img class="team-logo" src="${esc(team.logo)}" alt="" loading="lazy" onerror="this.remove()">`:''}${esc(teamName(team.name))}</h3><small>${esc(team.country||'')}${(hub.sources||[]).length?' · المصادر: '+hub.sources.map(esc).join(', '):''}</small></div><button type="button" id="club-hub-close">إغلاق</button></div><div class="hub-tabs" role="tablist"><button type="button" class="hub-tab is-active" data-hub-tab="overview">نظرة عامة</button><button type="button" class="hub-tab" data-hub-tab="squad">التشكيلة</button><button type="button" class="hub-tab" data-hub-tab="fixtures">المباريات القادمة</button><button type="button" class="hub-tab" data-hub-tab="results">النتائج</button></div><div class="hub-panel" data-hub-panel="overview">${overview}</div><div class="hub-panel" data-hub-panel="squad" hidden>${squad}</div><div class="hub-panel" data-hub-panel="fixtures" hidden>${fixtures}</div><div class="hub-panel" data-hub-panel="results" hidden>${results}</div>`;
+   document.querySelector('#club-hub-close')?.addEventListener('click',()=>{hubSection.hidden=true;hubContent.innerHTML='';});
+   hubContent.querySelectorAll('[data-hub-tab]').forEach(btn=>btn.addEventListener('click',()=>{
+    hubContent.querySelectorAll('[data-hub-tab]').forEach(b=>b.classList.toggle('is-active',b===btn));
+    hubContent.querySelectorAll('[data-hub-panel]').forEach(p=>{p.hidden=p.dataset.hubPanel!==btn.dataset.hubTab;});
+   }));
+  }catch(error){hubContent.textContent=error.message;}
+ }
+ document.addEventListener('click',event=>{
+  const link=event.target.closest('[data-team-hub]');
+  if(!link)return;
+  event.preventDefault();event.stopPropagation();
+  openTeamHub(link.dataset.teamHub);
+ },true);
 })();

@@ -40,21 +40,16 @@ def main():
         return 2
 
     server.init_db()
-    inserted = updated = unchanged = 0
-    with server.connect() as c:
-        for record in records:
-            row = c.execute('SELECT payload FROM matches WHERE id=?', (record['id'],)).fetchone()
-            if row is None:
-                inserted += 1
-            elif json.loads(row['payload']) == record:
-                unchanged += 1
-                continue
-            else:
-                updated += 1
-            server.save_match(c, record, 'espn')
+    # Iteration 53: ESPN records now pass through the same multi-provider
+    # de-duplication layer as every other source, so an ESPN fixture that
+    # another provider stored first merges into that canonical record
+    # instead of duplicating it.
+    from integration.sync.multi_provider import upsert_records
+    outcome = upsert_records(server.connect, server.save_match, records, 'espn')
     report = {'source': 'espn', 'status': 'succeeded', 'leagues': slugs,
-              'fetched': len(records), 'inserted': inserted, 'updated': updated,
-              'unchanged': unchanged, 'database': str(args.database)}
+              'fetched': len(records), 'inserted': outcome['inserted'],
+              'updated': outcome['merged'], 'merged': outcome['merged'],
+              'unchanged': outcome['unchanged'], 'database': str(args.database)}
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"ESPN sync: {len(records)} fetched, {inserted} inserted, {updated} updated, {unchanged} unchanged")
     return 0

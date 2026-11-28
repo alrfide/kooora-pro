@@ -531,3 +531,22 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
  .row-team-name{font-size:13.5px}
  .match-open{gap:9px;padding:8px 11px}
 }
+
+/* Iteration 53: per-club hub */
+.team-link{cursor:pointer}
+.team-link:hover{text-decoration:underline}
+.club-hub .hub-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.club-hub .hub-tab{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:7px 16px;color:inherit;cursor:pointer}
+.club-hub .hub-tab.is-active{background:var(--accent,#1db954);color:#04140a;font-weight:700}
+.hub-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:10px;margin:10px 0}
+.hub-stats div{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);padding:10px;text-align:center}
+.hub-stats b{display:block;font-size:20px}
+.hub-stats span{color:var(--muted);font-size:12px}
+.hub-squad{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.hub-player{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.hub-player span{color:var(--muted);font-size:12.5px}
+.hub-player small{color:var(--muted)}
+.hub-form{display:inline-block;min-width:20px;text-align:center;border-radius:6px;padding:1px 5px;font-weight:700;font-size:12px;background:var(--panel-2);border:1px solid var(--line)}
+.hub-form-W{background:#14532d;color:#bbf7d0}
+.hub-form-D{background:#3f3f46;color:#e4e4e7}
+.hub-form-L{background:#7f1d1d;color:#fecaca}

@@ -27,6 +27,7 @@ from integration import monetization
 from integration import seo_pages
 from integration import widgets as widgets_module
 from integration import newsroom
+from integration import team_hub as team_hub_module
 
 ROOT=Path(__file__).resolve().parents[2]
 DB=Path(os.getenv('DATABASE_PATH', ROOT/'database/kooora.db'))
@@ -644,6 +645,10 @@ class Handler(SimpleHTTPRequestHandler):
   return self.send_text(body,'text/html; charset=utf-8',cache_control='public, max-age=60')
  def do_GET(self):
   p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
+  if p.path=='/api/health/ping':
+   # Iteration 53: featherweight liveness for keep-alive pingers and
+   # platform health checks — answers from memory, no DB/provider work.
+   return self.send_json({'ok':True,'service':'kooora-pro','ts':int(time.time())})
   if p.path=='/robots.txt':
    return self.send_text(self.robots_body(),'text/plain; charset=utf-8',cache_control=f'public, max-age={SEO_TTL}')
   if p.path=='/sitemap.xml':
@@ -993,6 +998,14 @@ class Handler(SimpleHTTPRequestHandler):
     own_reports=[r for r in own_reports if r.get('league')==league_name]
    merged=own_reports+unique
    return self.send_json({'items':merged[:limit],'source':'espn','provider':'espn','available':True,'reports':len(own_reports),'league':espn_provider.LEAGUES.get(slugs[0],(slugs[0],))[0] if league_param else None,'total':len(merged)})
+  if p.path.startswith('/api/teams/') and p.path.endswith('/hub'):
+   # Iteration 53: per-club hub — profile, squad, fixtures, results,
+   # stats, all aggregated from stored records only.
+   team_ref=urllib.parse.unquote(p.path[len('/api/teams/'):-len('/hub')])
+   if not team_ref or '/' in team_ref:return self.send_json({'error':'invalid team route'},404)
+   hub=team_hub_module.build_team_hub(connect,CANONICAL_DB,team_ref)
+   if hub is None:return self.send_json({'error':'team not found'},404)
+   return self.send_json({'item':hub})
   if p.path=='/api/teams':
    items,_=self.matches(); names={m.get('home') for m in items}|{m.get('away') for m in items}; return self.send_json({'items':sorted(x for x in names if x)})
   if p.path=='/api/events':
@@ -1991,6 +2004,15 @@ class Handler(SimpleHTTPRequestHandler):
     if time.time()-ESPN_CACHE['at']<CACHE_TTL:return ESPN_CACHE['items'],'espn-cache'
     _spawn_refresh('espn',_refresh_espn_cache)
     return ESPN_CACHE['items'],'espn-stale-cache'
+   # Iteration 53 (boot stale-while-revalidate): a cold process cache
+   # must NEVER block a request on a full provider sync while the
+   # database already holds matches. Serve the stored catalogue at
+   # once and refresh in the background; the synchronous fetch below
+   # now runs only when there is nothing stored at all.
+   with connect() as c:stored=[json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff DESC')]
+   if stored:
+    _spawn_refresh('espn',_refresh_espn_cache)
+    return stored,'espn-stored-boot'
    with LOCK:
     if ESPN_CACHE['items'] is not None and time.time()-ESPN_CACHE['at']<CACHE_TTL:return ESPN_CACHE['items'],'espn-cache'
     try:
@@ -1999,8 +2021,7 @@ class Handler(SimpleHTTPRequestHandler):
     except Exception as e:
      ESPN_CACHE['error']=str(e);print('ESPN provider error:',e)
      if ESPN_CACHE['items'] is not None:return ESPN_CACHE['items'],'espn-stale-cache'
-   with connect() as c:items=[json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff DESC')]
-   return items,'espn-fallback-stored'
+   return stored,'espn-fallback-stored'
   if API_KEY:
    shared=APP_CACHE.get('provider:live_matches')
    if isinstance(shared,dict) and isinstance(shared.get('items'),list):return shared['items'],'api-football-redis-cache'
@@ -2008,6 +2029,10 @@ class Handler(SimpleHTTPRequestHandler):
     if time.time()-PROVIDER_CACHE['at']<CACHE_TTL:return PROVIDER_CACHE['items'],'api-football-cache'
     _spawn_refresh('api-football',_refresh_api_football_cache)
     return PROVIDER_CACHE['items'],'api-football-stale-cache'
+   with connect() as c:stored=[json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff DESC')]
+   if stored:
+    _spawn_refresh('api-football',_refresh_api_football_cache)
+    return stored,'api-football-stored-boot'
    with LOCK:
     if PROVIDER_CACHE['items'] is not None and time.time()-PROVIDER_CACHE['at']<CACHE_TTL:return PROVIDER_CACHE['items'],'api-football-cache'
     try:
