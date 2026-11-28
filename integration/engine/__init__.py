@@ -152,8 +152,14 @@ class FreeSportsDataEngine:
         self.cache.put('standings', slug, rows, source=provider)
 
     def note_results_changed(self) -> None:
-        """Invalidate standings: new final results may have moved tables."""
+        """Invalidate standings: new final results may have moved tables.
+
+        Cached walk-forward evaluations are dropped for the same reason
+        (they are additionally keyed by a history fingerprint, so this
+        is belt-and-braces against serving metrics computed without the
+        newest results)."""
         self.cache.invalidate('standings')
+        self.cache.invalidate('evaluation')
 
     # -- news ------------------------------------------------------------
     def news_for_leagues(self, slugs: list[str], limit: int = 50,

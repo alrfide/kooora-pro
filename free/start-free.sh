@@ -62,14 +62,21 @@ fi
 
 # --- (ج) حلقة الصيانة: مرور أول في الخلفية، ثم إيقاعات متدرجة ----
 (
-  # First pass (background — never blocks the server): player
-  # enrichment, the German cross-check, and the CC0 historical
-  # backbone. A fresh ephemeral store gains seasons of real history
-  # within minutes of boot, which is what the predictions evaluator
-  # and the historical database eat.
-  python3 scripts/sync_player_data.py >/dev/null 2>&1 || true
-  python3 scripts/sync_openligadb.py >/dev/null 2>&1 || true
-  python3 scripts/sync_football_json.py >/dev/null 2>&1 || true
+  # First pass (background — never blocks the server). Ordering and
+  # pacing are load-bearing on the free instance (gap fix, Phases 2+3
+  # verification): the original order ran the player-data ESPN summary
+  # fan-out first and the history import last, and the combined CPU
+  # saturation starved the server's HTTP health check (>5 s) until
+  # Render restarted the instance — wiping the ephemeral store, so
+  # the cycle repeated and the history NEVER landed. Now: give the
+  # server a head start, import the CC0 historical backbone FIRST
+  # (one indexed upsert, the lightest big win), then the German
+  # cross-check, and only then the summary fan-out — all niced below
+  # the server's priority.
+  sleep 20
+  nice -n 10 python3 scripts/sync_football_json.py >/dev/null 2>&1 || true
+  nice -n 10 python3 scripts/sync_openligadb.py >/dev/null 2>&1 || true
+  nice -n 10 python3 scripts/sync_player_data.py >/dev/null 2>&1 || true
   TICK=0
   while true; do
     sleep 1800
@@ -77,16 +84,16 @@ fi
     # Every 30 min: RECENT ESPN window only (today..tomorrow =
     # 2 days x 22 leagues = 44 calls) + player enrichment. The full
     # 11-day window is no longer re-fetched on this cadence.
-    python3 scripts/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true
-    python3 scripts/sync_player_data.py >/dev/null 2>&1 || true
+    nice -n 10 python3 scripts/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true
+    nice -n 10 python3 scripts/sync_player_data.py >/dev/null 2>&1 || true
     # Every 6 h (12 ticks): full ESPN window (242 calls) + OpenLigaDB.
     if [ $((TICK % 12)) -eq 0 ]; then
-      python3 scripts/sync_espn.py >/dev/null 2>&1 || true
-      python3 scripts/sync_openligadb.py >/dev/null 2>&1 || true
+      nice -n 10 python3 scripts/sync_espn.py >/dev/null 2>&1 || true
+      nice -n 10 python3 scripts/sync_openligadb.py >/dev/null 2>&1 || true
     fi
     # Every 7 days (336 ticks): TheSportsDB club metadata batch.
     if [ $((TICK % 336)) -eq 0 ]; then
-      python3 scripts/sync_thesportsdb.py >/dev/null 2>&1 || true
+      nice -n 10 python3 scripts/sync_thesportsdb.py >/dev/null 2>&1 || true
     fi
   done
 ) &

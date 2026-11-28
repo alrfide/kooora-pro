@@ -62,6 +62,10 @@ CACHE_POLICY: dict[str, float | None] = {
     'player_bios': 86400.0,
     'squads': 86400.0,
     'historical_results': None,
+    'evaluation': 21600.0,  # walk-forward metrics over stored history;
+    # the gateway keys entries by a history fingerprint (row count +
+    # last fixture id), so new results mint a fresh entry instead of
+    # serving stale metrics, and note_results_changed invalidates too
 }
 
 # How long the backing store keeps an entry after it goes stale, so a

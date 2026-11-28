@@ -123,22 +123,92 @@ def predict_match(fixtures, home_id, away_id, league_id=None):
     }
 
 
+def _prefix_probabilities(count, sum_home, sum_away, home_stats, away_stats):
+    """1X2 percentages for a target match from prefix aggregates.
+
+    Reproduces, in O(1), exactly the numbers ``predict_match`` produces
+    for the same historical prefix: ``_fit`` over the prefix derives
+    league means from the prefix sums and team attack/defence rates from
+    the prefix per-team played/GF/GA totals (all integers, so the
+    aggregates are exact), then the independent-Poisson grid is
+    normalised and rounded to percentages the same way. Raises
+    ValueError under the same conditions ``_fit`` does (insufficient
+    scoring baseline, or either team below 2 played matches).
+    """
+    if count < 6:
+        raise ValueError("At least 6 valid completed matches in the selected competition are required.")
+    home_mean = sum_home / count
+    away_mean = sum_away / count
+    if home_mean <= 0 or away_mean <= 0:
+        raise ValueError("Historical scoring baseline is insufficient to estimate goal probabilities.")
+    if home_stats[0] < 2 or away_stats[0] < 2:
+        raise ValueError("Each selected team needs at least 2 valid historical matches in this competition.")
+    league_for = (home_mean + away_mean) / 2
+    prior_matches = 5
+
+    def strengths(stats):
+        n = stats[0]
+        attack_rate = (stats[1] + prior_matches * league_for) / (n + prior_matches)
+        concede_rate = (stats[2] + prior_matches * league_for) / (n + prior_matches)
+        return attack_rate / league_for, concede_rate / league_for
+
+    home_attack, home_weakness = strengths(home_stats)
+    away_attack, away_weakness = strengths(away_stats)
+    lam_home = max(0.15, min(4.5, home_mean * home_attack * away_weakness))
+    lam_away = max(0.15, min(4.5, away_mean * away_attack * home_weakness))
+    hp, ap = _poisson(lam_home), _poisson(lam_away)
+    home_win = draw = away_win = 0.0
+    for h, ph in enumerate(hp):
+        for a, pa in enumerate(ap):
+            probability = ph * pa
+            if h > a: home_win += probability
+            elif h == a: draw += probability
+            else: away_win += probability
+    total = home_win + draw + away_win
+    pct = lambda value: round(value / total * 100, 2)
+    return {"home_win": pct(home_win), "draw": pct(draw), "away_win": pct(away_win)}
+
+
 def evaluate_walk_forward(fixtures, league_id=None, minimum_training_matches=12):
-    """Chronological holdout: each test prediction uses only earlier fixtures."""
+    """Chronological holdout: each test prediction uses only earlier fixtures.
+
+    Runs in O(n): the historical prefix each test prediction is allowed
+    to see is maintained as running aggregates (league score sums and
+    per-team played/GF/GA) instead of re-fitting the model from scratch
+    for every test fixture, which made the evaluation O(n^2) and — once
+    seasons of history were imported — slower than any HTTP timeout.
+    The metrics are numerically identical to the re-fit version (the
+    test suite pins them against a reference implementation).
+    """
     minimum_training_matches = max(6, min(int(minimum_training_matches), 5000))
     rows = clean_fixtures(fixtures, league_id)
     outcomes = []
     skipped = 0
+    # Aggregates over rows[:index]: league score sums + per-team totals.
+    team = defaultdict(lambda: [0, 0, 0])  # id -> [played, gf, ga]
+    sum_home = sum_away = 0
+
+    def absorb(row):
+        nonlocal sum_home, sum_away
+        sum_home += row["home_score"]; sum_away += row["away_score"]
+        home, away = team[row["home_id"]], team[row["away_id"]]
+        home[0] += 1; home[1] += row["home_score"]; home[2] += row["away_score"]
+        away[0] += 1; away[1] += row["away_score"]; away[2] += row["home_score"]
+
+    for row in rows[:minimum_training_matches]:
+        absorb(row)
     for index in range(minimum_training_matches, len(rows)):
-        historical, target = rows[:index], rows[index]
+        target = rows[index]
         try:
-            result = predict_match(historical, target["home_id"], target["away_id"])
+            probs = _prefix_probabilities(
+                index, sum_home, sum_away,
+                team[target["home_id"]], team[target["away_id"]])
         except ValueError:
             skipped += 1
+            absorb(target)
             continue
         actual = ("home_win" if target["home_score"] > target["away_score"] else
                   "away_win" if target["home_score"] < target["away_score"] else "draw")
-        probs = result["probabilities"]
         vector = [probs["home_win"] / 100, probs["draw"] / 100, probs["away_win"] / 100]
         actual_index = {"home_win": 0, "draw": 1, "away_win": 2}[actual]
         brier = sum((v - (1.0 if i == actual_index else 0.0)) ** 2 for i, v in enumerate(vector))
@@ -146,6 +216,7 @@ def evaluate_walk_forward(fixtures, league_id=None, minimum_training_matches=12)
         predicted = ("home_win" if vector[0] >= max(vector[1:]) else
                      "draw" if vector[1] >= vector[2] else "away_win")
         outcomes.append({"brier": brier, "log_loss": logloss, "correct": predicted == actual})
+        absorb(target)
     n = len(outcomes)
     return {
         "evaluation": "chronological_walk_forward",

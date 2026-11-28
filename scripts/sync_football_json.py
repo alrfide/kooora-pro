@@ -42,8 +42,8 @@ def main():
     codes = [c.strip() for c in args.leagues.split(',') if c.strip()]
     server.init_db()
     per_file = []
-    totals = {'fetched': 0, 'inserted': 0, 'merged': 0, 'unchanged': 0}
     failures = 0
+    all_records = []
     for season in seasons:
         for code in codes:
             try:
@@ -53,13 +53,19 @@ def main():
                 per_file.append({'season': season, 'league': code,
                                  'status': 'failed', 'error': str(exc)})
                 continue
-            outcome = upsert_records(server.connect, server.save_match,
-                                     records, 'football-json')
-            per_file.append({'season': season, 'league': code, 'status': 'succeeded',
-                             'fetched': outcome['fetched'], 'inserted': outcome['inserted'],
-                             'merged': outcome['merged'], 'unchanged': outcome['unchanged']})
-            for key in totals:
-                totals[key] += outcome[key]
+            per_file.append({'season': season, 'league': code, 'status': 'fetched',
+                             'fetched': len(records)})
+            all_records.extend(records)
+    # ONE upsert for the whole import (gap fix, Phases 2+3 verification):
+    # upsert_records reloads and JSON-parses every stored payload to
+    # build its dedup index, so calling it per file made the import
+    # O(files x store) — on the free instance that CPU saturation
+    # starved the server's health check until Render restarted the
+    # instance and wiped the store, and the history never landed.
+    outcome = upsert_records(server.connect, server.save_match,
+                             all_records, 'football-json')
+    totals = {'fetched': outcome['fetched'], 'inserted': outcome['inserted'],
+              'merged': outcome['merged'], 'unchanged': outcome['unchanged']}
     report = {'source': 'football-json', 'status': 'succeeded' if not failures else 'partial',
               'seasons': seasons, 'leagues': codes, 'files': per_file,
               'failures': failures, 'database': str(args.database), **totals}

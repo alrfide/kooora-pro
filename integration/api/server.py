@@ -1190,7 +1190,21 @@ class Handler(SimpleHTTPRequestHandler):
        FROM matches WHERE lower(source)<>'demo' ORDER BY kickoff,id""")]
      if p.path.endswith('/evaluate'):
       minimum=max(6,min(5000,int(q.get('min_train',['12'])[0])))
-      return self.send_json(evaluate_walk_forward(history,league_id,minimum))
+      # Gap fix (Phases 2+3 verification): the walk-forward evaluation
+      # is cached in the engine's DomainCache under the 'evaluation'
+      # domain (6 h freshness). The key carries a fingerprint of the
+      # history it was computed from (row count + last fixture id in
+      # kickoff order), so newly stored results mint a fresh entry
+      # instead of serving stale metrics; note_results_changed also
+      # invalidates the domain when a provider refresh lands.
+      fingerprint=f"{len(history)}:{history[-1].get('id') if history else ''}"
+      cache_key=f"{league_id or 'all'}:{minimum}:{fingerprint}"
+      entry=ENGINE.cache.get_fresh('evaluation',cache_key)
+      if entry is not None and entry.get('payload') is not None:
+       return self.send_json(entry['payload'])
+      result=evaluate_walk_forward(history,league_id,minimum)
+      ENGINE.cache.put('evaluation',cache_key,source='stored-history',payload=result)
+      return self.send_json(result)
      fixture_id=q.get('fixture_id',[None])[0]
      if fixture_id:
       target=next((r for r in history if str(r['id'])==str(fixture_id)),None)
