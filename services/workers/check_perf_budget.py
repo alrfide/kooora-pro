@@ -23,6 +23,16 @@ def _load(root: Path, relative: str) -> dict:
         return json.load(handle)
 
 
+def _artifact_bytes(path: Path) -> bytes:
+    """Bytes of the artifact that ships, with CRLF collapsed to LF.
+
+    Budgets describe the Linux/Docker build (LF). A Windows checkout with
+    ``core.autocrlf=true`` used to add one byte per line and fail this gate on
+    a developer machine even though CI and production were under budget.
+    """
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def check(root: Path | str | None = None) -> dict:
     root = Path(root) if root else ROOT_DEFAULT
     budget = _load(root, BUDGET_PATH)
@@ -35,7 +45,7 @@ def check(root: Path | str | None = None) -> dict:
         if not path.is_file():
             violations.append(f"missing file: {relative}")
             continue
-        size = path.stat().st_size
+        size = len(_artifact_bytes(path))
         metrics[relative] = {"bytes": size, "limit": limit}
         if size > limit:
             violations.append(f"{relative}: {size} bytes exceeds {limit}")
@@ -44,17 +54,17 @@ def check(root: Path | str | None = None) -> dict:
         path = root / relative
         if not path.is_file():
             continue
-        size = len(gzip.compress(path.read_bytes(), 9))
+        size = len(gzip.compress(_artifact_bytes(path), 9))
         metrics.setdefault(relative, {})["gzip"] = size
         metrics[relative]["gzip_limit"] = limit
         if size > limit:
             violations.append(f"{relative}: {size} gzip bytes exceeds {limit}")
 
     totals = {
-        "web": sum((root / p).stat().st_size for p in
+        "web": sum(len(_artifact_bytes(root / p)) for p in
                    ("apps/web/app.js", "apps/web/style.css", "apps/web/index.html")
                    if (root / p).is_file()),
-        "admin": sum((root / p).stat().st_size for p in
+        "admin": sum(len(_artifact_bytes(root / p)) for p in
                      ("apps/admin/admin.js", "apps/admin/style.css", "apps/admin/index.html")
                      if (root / p).is_file()),
     }

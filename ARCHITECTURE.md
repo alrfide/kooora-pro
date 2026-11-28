@@ -26,8 +26,8 @@ test suite enforces. Implementation details live in the linked `docs/*.md`.
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/web/` | Public SPA shell, styles, PWA manifest/icons, service worker, 16-locale client catalogue (`app.js`), monetization client. |
-| `apps/admin/` | Standalone admin console bundle. Never included in the public web bundle. |
+| `apps/web/` | Public SPA shell, styles, self-hosted Cairo fonts, PWA manifest/icons, service worker, 16-locale client catalogue (`app.js`), lazy page modules in `views/`, monetization client. |
+| `apps/admin/` | Standalone admin console bundle with its own design tokens and local Cairo fonts. Never included in the public web bundle. |
 | `services/api/server.py` | Stdlib `ThreadingHTTPServer` gateway: legacy `/api/...` routes, SEO pages, SSE, static shell, health. |
 | `services/api/http/` | `/api/v1/...` router, declarative schemas/validation, error mapping, legacy compat bridge, OpenAPI 3.1 + Swagger UI, cache policy. |
 | `services/api/{matches,leagues,players,teams,news,community,ratings,admin,auth,system}/` | Phase 3 domain layers: `router → controller → service → repository`. |
@@ -38,7 +38,7 @@ test suite enforces. Implementation details live in the linked `docs/*.md`.
 | `services/api/{elo,predictions,player_leaderboards,derived_players,scouting}.py` | Intelligence layer: chronological Elo, O(n) walk-forward Poisson/Poisson-vs-Elo comparison under the engine's `evaluation` cache domain, one shared goals/assists derivation path, and a labelled scouting fallback built from stored lineups/events. |
 | `services/workers/` | CLI jobs: provider syncs, push delivery, reports, social packs, admin hash/VAPID generators, perf/SEO/health checkers. |
 | `database/migrations/`, `database/migrate.py`, `database/seed.py`, `database/seeds/` | Numbered up/down SQL, the only migration runner, idempotent deterministic seed loader. |
-| `packages/config`, `packages/ui-kit`, `packages/shared-types` | Budget manifest, no-build component manifest, shared type placeholders. |
+| `packages/config`, `packages/ui-kit`, `packages/shared-types` | Budget manifest (shell + every lazy view module), no-build component manifest, shared type placeholders. |
 | `infra/docker/`, `infra/deploy/`, `infra/ci/` | Two images, deployment blueprints, the single CI gate definition. |
 | `tests/{unit,integration,e2e}/`, `tests/fixtures/` | behavioural suites and recorded real provider payloads. |
 
@@ -229,6 +229,7 @@ remains `tests/integration/test_iteration53.py`. Details:
 | 11 | This document, stale doc references corrected | 131 |
 | 12 | Post-phase integration: engine/providers/workers at monorepo paths, ported Phase-2 tests | 166 |
 | 13 | Upstream Phase 5: Elo, model comparison, unified leaderboards, derived scouting, O(n) evaluation | 184 |
+| 14 | Upstream redesign Stages 1–8 + overhaul Stages 1–2; LF-normalized performance budget | 215 |
 
 ### Phase 13 integration
 
@@ -251,15 +252,33 @@ starved the free instance's health check. The 18 ported tests live in
 `tests/integration/test_phase5_intelligence.py`; full detail is in
 `docs/PHASE5_INTELLIGENCE.md`.
 
-Final verification (Phase 13):
+### Phase 14 integration
+
+`main` fast-forwarded to `origin/main` (`2fd53ae`), landing the product redesign
+and owner overhaul at monorepo paths. The public shell keeps `app.js` as the
+router and state owner, while every page is a lazy `apps/web/views/*.js` module
+(home, match, league, team, player, news, transfers, stats, account), each
+registered in `component-manifest.json` and capped by the performance budget.
+Cairo Arabic/Latin `woff2` files are self-hosted in `apps/web/fonts/` and
+`apps/admin/fonts/`; the admin console was restyled without changing
+`admin.js`. The redesign mission is recorded in `docs/REDESIGN_AUDIT_AR.md`
+(including honest unsupported features and the remaining owner decisions). The
+overhaul added a shared fetch layer (`fetchShared`) plus the lazy-section
+observer — 18 boot requests became 7 — and an identity/explainer pass (hero
+promise, value props, data-backed proof chips, section subtitles, About) in all
+16 locales. Scheduled keep-alive/sync/backup workflows run the monorepo worker
+paths.
+
+The budget now measures the LF artifact (`check_perf_budget._artifact_bytes`)
+and `.gitattributes` normalizes every checkout to LF, so a Windows
+`core.autocrlf=true` tree no longer fails a gate that Linux CI passes.
+
+Final verification (Phase 14):
 
 ```powershell
 python infra/ci/gates.py --group all      # 9 passed, 0 skipped, 0 failed
-python -m unittest discover -s tests      # Ran 184 tests, OK
+python -m unittest discover -s tests      # Ran 215 tests, OK
 ```
-
-The single final commit then replaces the old `origin/main` version with this
-monorepo.
 
 ## 12. Boundaries / non-goals
 

@@ -21,8 +21,11 @@ community and an editorial newsroom.
 
 ```powershell
 python -m unittest discover -s tests -v
-python services/api/server.py            # http://127.0.0.1:8080
+python -m services.api.server            # http://127.0.0.1:8080
 ```
+
+Launch the gateway as a module, not by file path: `services/api/http/` would
+otherwise shadow the standard library `http` package on `sys.path`.
 
 Run the separate admin console with `python services/api/admin/app.py`
 (:8081, proxied to the gateway via `API_UPSTREAM`). The free single-container
@@ -44,5 +47,6 @@ honest model comparison, unified leaderboards and the labelled scouting
 fallback live in `services/api/{elo,predictions,player_leaderboards,derived_players}.py`
 and are documented in `docs/PHASE5_INTELLIGENCE.md`.
 SEO/i18n contracts and verification are in `docs/SEO_I18N.md`.
-The full system map is `ARCHITECTURE.md`; refactoring history is in
-`CHANGELOG.md`.
+The product redesign map, honest feature constraints and its stage record are
+in `docs/REDESIGN_AUDIT_AR.md`. The full system map is `ARCHITECTURE.md`;
+refactoring history is in `CHANGELOG.md`.

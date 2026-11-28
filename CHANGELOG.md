@@ -603,3 +603,60 @@ python -m unittest discover -s tests -v
 Result: all 9 gate groups PASS; **184/184 tests pass** (was 166). The
 single final commit now replaces the old `origin/main` version with this
 monorepo.
+
+## 2026-11-28 — Phase 14: upstream redesign and owner-overhaul integration
+
+### 14.1 Fast-forward to `origin/main` (`2fd53ae`)
+
+Local `main` was 20 commits behind; it fast-forwarded (no monorepo history was
+rewritten). The redesign mission documented in `docs/REDESIGN_AUDIT_AR.md`
+(Stages 1–8) and the owner overhaul mission (Stages 1–2) now live at monorepo
+paths:
+
+- **Identity and components**: self-hosted Cairo Arabic/Latin `woff2` fonts
+  with their OFL licence (no remote runtime assets), gold/green design tokens,
+  shared `.btn`/`.chip`/`.tabs`/`.empty-state`/skeleton components and local
+  admin fonts.
+- **Lazy page modules**: `apps/web/views/{home,match,league,team,player,news,
+  transfers,stats,account}.js` replace the single monolith; each is registered
+  in the component manifest and measured by the performance budget.
+- **Pages**: tabbed match centre with day filters, league/standings/team/player
+  views, news categories with in-app articles, transfers and stats pages,
+  tabbed account page, and a presentation-only admin rewrite (`admin.js` is
+  byte-identical).
+- **Public report body**: `GET /api/reports/{id}` (+ `/api/v1`) returns a
+  published newsroom report for in-app reading.
+- **Overhaul Stage 1 (boot diet)**: a shared fetch layer (`fetchShared`) and
+  the existing lazy-section observer cut real-browser boot from 18 requests to
+  7; directory and community payloads load on approach, not at boot.
+- **Overhaul Stage 2 (identity and explainers)**: hero promise, four concrete
+  value props, proof chips rendered only from already-fetched data, section
+  subtitles, a rewritten About page and translated copy across all 16 locales.
+- **Scheduled workflows**: keep-alive, fixture/history/metadata sync and a
+  backup workflow adapted to `services/workers/` paths.
+- **Carried fixes**: TDZ boot regression, SW v48 forced shell replacement,
+  canonical league slugs with Arabic-slug healing, day-feed timeout, admin
+  image shared modules, and `services.api.server` module launch.
+
+### 14.2 Windows budget portability fix
+
+- New `.gitattributes` normalizes text files to LF in every checkout and pins
+  binary assets. Previously a Windows `core.autocrlf=true` checkout inflated
+  every line by one byte and failed the budget that Linux CI passed.
+- `services/workers/check_perf_budget.py` now measures the shipped LF artifact
+  (`_artifact_bytes`) for file, gzip and initial-payload limits. On this
+  checkout `index.html` drops 22,041 → 21,960 bytes and the initial web payload
+  175,889 → 174,568 bytes, matching the upstream measurements.
+- New unit test proves a CRLF checkout is measured as LF.
+
+### Verification
+
+```powershell
+python infra/ci/gates.py --group all
+python -m unittest discover -s tests
+```
+
+Result: all 9 gate groups PASS; unit 140 + integration 72 + e2e 3 =
+**215/215 tests pass** (was 184). `docs/REDESIGN_AUDIT_AR.md` is the reference
+for the redesign stages and records the remaining owner decisions (publish the
+admin service, permanent database, physical push proof).

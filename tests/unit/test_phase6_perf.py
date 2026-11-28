@@ -20,6 +20,14 @@ class PerformanceBudgetTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertGreaterEqual(report["metrics"]["components"]["sections"], 11)
 
+    def test_budget_measures_the_lf_artifact_not_a_crlf_checkout(self):
+        """Windows checkout line endings must not inflate the shipped budget."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bundle.js"
+            path.write_bytes(b"line\r\nline\r\n")
+            self.assertEqual(check_perf_budget._artifact_bytes(path), b"line\nline\n")
+            self.assertEqual(len(check_perf_budget._artifact_bytes(path)), 10)
+
     def test_checker_flags_deferred_rule_and_unregistered_section(self):
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder)
