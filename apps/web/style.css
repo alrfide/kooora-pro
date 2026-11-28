@@ -149,8 +149,6 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 .match-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .match-detail-head h3{font-size:clamp(20px,3vw,30px);margin:7px 0}
 .match-detail-head h3 b{color:var(--green);white-space:nowrap}
-.match-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:20px}
-.match-detail-grid>section{padding:16px;background:var(--panel);border-radius:10px}
 .match-event{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
 .match-event small,.match-detail small{color:var(--muted)}
 .h2h-score{color:var(--green)}
@@ -189,8 +187,6 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5p
 
 .detail-source{padding:.75rem 0;border-top:1px solid var(--line);font-size:.9rem}
 .detail-source>div{margin-top:.4rem;color:var(--muted);line-height:1.7}
-.match-detail-grid h4{margin:.4rem 0 .8rem}
-.match-detail-grid section{min-width:0}
 
 /* Fan centre (Iteration 29) */
 .personalized-home{margin:1.25rem 0;padding:1.1rem;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
@@ -522,6 +518,7 @@ html[data-theme="light"] .match-open{background:var(--green-soft)}
 .home-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px;align-items:start}
 .home-grid .stats-panel h3{margin-top:0}
 .news-card--featured{grid-column:1/-1}
+#news-list>.news-list,#news-list>.feed-tabs,#news-list>h3,#news-list>.btn,#news-list>.empty-state{grid-column:1/-1}
 .news-card--featured .news-body h3{font-size:1.35rem}
 .news-card--featured .news-img{aspect-ratio:21/9}
 .home-featured-tag{color:var(--gold);font-weight:800}

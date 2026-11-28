@@ -103,7 +103,7 @@ function homeTransfersHtml(){
  else if(!d)inner=linesSkeletonHtml(2);
  else if(!(d.items||[]).length)inner=`<div class="empty-state"><h3>${esc(t('homeTransfers'))}</h3><p>${esc(t('homeTransfersEmpty'))}</p></div>`;
  else inner=(d.items||[]).slice(0,6).map(x=>`<div class="scorer-row"><span><b>${esc(x.player_name||'')}</b><small>${esc(teamName(x.from_team||''))||'—'} <span class="transfer-arrow">→</span> ${esc(teamName(x.to_team||''))||'—'}</small><small>${esc(x.effective_date||'')} · ${esc(x.source||'')}</small></span><span class="chip">${esc(t('transferType_'+(x.transfer_type||'unknown')))}</span></div>`).join('')+`<small>${esc(t('homeTransfersNote'))}</small>`;
- return `<div class="home-block">${homeHead('TRANSFERS',t('homeTransfers'))}${inner}</div>`;
+ return `<div class="home-block">${homeHead('TRANSFERS',t('homeTransfers'),'#transfers',t('homeViewAll'))}${inner}</div>`;
 }
 function homeBuzzHtml(){
  let inner='';
