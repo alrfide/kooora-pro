@@ -64,6 +64,25 @@ class FrontendPerformanceTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", css)
         self.assertIn("min-height: 44px", css)
 
+    def test_no_python_casefold_in_frontend_js(self):
+        # Regression guard (daily audit 2026-11-29): league.js called
+        # String.prototype.casefold() — a Python method that does not
+        # exist in JavaScript — inside lgLoadScorers(). The try/catch
+        # swallowed the TypeError and set scorersErr, so the league
+        # page's scorers tab showed "Something went wrong" for EVERY
+        # league in every browser, while the other tabs worked fine.
+        # Frontend JS must use toLowerCase(), never casefold().
+        for path in sorted((ROOT / "apps" / "web").rglob("*.js")):
+            src = path.read_text(encoding="utf-8")
+            self.assertNotIn(".casefold(", src,
+                             f"{path.relative_to(ROOT)} must not call "
+                             "casefold(): it is not a JavaScript method")
+        league = (ROOT / "apps" / "web" / "views" / "league.js").read_text(encoding="utf-8")
+        start = league.index("async function lgLoadScorers")
+        body = league[start:start + 700]
+        self.assertIn(".toLowerCase()", body,
+                      "lgLoadScorers must fold club names with toLowerCase()")
+
 
 if __name__ == "__main__":
     unittest.main()
