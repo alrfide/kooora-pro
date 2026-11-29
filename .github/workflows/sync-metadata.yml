@@ -5,17 +5,26 @@ name: Sync metadata (TheSportsDB clubs + players)
 # Sequential with courtesy delays inside the sync script, sized for
 # the free tier.
 #
-# PERSISTENT STORE STATUS: the metadata lands in the canonical store;
-# on an ephemeral runner it is discarded. Until the owner's free
-# Neon/Supabase Postgres is wired (signup pending, variable
-# KOOORA_PERSISTENT_DB_CONFIGURED), this workflow is a no-op with an
-# explicit notice — in the meantime the same sync runs inside the
-# deployment loop (free/start-free.sh, weekly tick).
+# PERSISTENT STORE STATUS: Neon is wired since the 2026-11-29 cutover
+# (KOOORA_PERSISTENT_DB_CONFIGURED=true); the metadata lands in the
+# Neon canonical store. The weekly run skips already-covered clubs and
+# starts with the biggest clubs, so a free-key run that degrades
+# partway still lands the marquee clubs first.
+#
+# MANUAL TARGETED SYNC: dispatch with the `teams` input set to a
+# comma-separated list (e.g. "Paris Saint-Germain,FC Porto") to sync
+# only those clubs — an explicit --teams list always syncs, costs a
+# couple of API calls, and never burns quota on the other 400 clubs.
 
 on:
   schedule:
     - cron: "41 4 * * 3"
   workflow_dispatch:
+    inputs:
+      teams:
+        description: "Comma-separated team names to sync (empty = all uncovered clubs, biggest first)"
+        required: false
+        default: ""
 
 concurrency:
   group: sync-metadata
@@ -39,7 +48,12 @@ jobs:
           KOOORA_CANONICAL_BACKEND: postgres
           PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
           CANONICAL_DATABASE_URL: ${{ secrets.CANONICAL_DATABASE_URL }}
-        run: python services/workers/sync_thesportsdb.py
+        run: |
+          if [ -n "${{ inputs.teams }}" ]; then
+            python services/workers/sync_thesportsdb.py --teams "${{ inputs.teams }}"
+          else
+            python services/workers/sync_thesportsdb.py
+          fi
       - name: Notice (persistent store pending)
         if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
         run: echo "::notice::Persistent store not configured yet (owner Neon/Supabase signup pending) — metadata sync skipped here; it runs weekly inside the deployment loop instead."
