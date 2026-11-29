@@ -156,7 +156,17 @@ def _enrich_match_venue(match):
  if entry.get('venue_location') and not out.get('venue_location'):
   out['venue_location']=entry['venue_location']
  return out
-SEO_CONTEXT_CACHE={'at':0,'data':None}
+SEO_CONTEXT_CACHE={'at':0,'data':None,'invalidated_at':0.0}
+# Neon quota diagnosis (audit cycle 17, 2026-11-30): the 6.4 GB transfer
+# overrun came from re-reading the stores on every request — the SEO
+# context (a full matches-table scan + full lineup scan) was rebuilt on
+# every deep-link render because save_match() cleared it on every write
+# and the ESPN refresh writes ~350 matches every 30 s; the intelligence
+# boards below re-derive from full scans with no cache at all. Both are
+# snapshots of slowly-changing stored data, so they share one 5-minute
+# bound: SEO pages and derived boards may be at most 5 minutes stale.
+SEO_CONTEXT_TTL=300
+INTELLIGENCE_TTL=300
 ESPN_DAYS_BACK=env_config.integer('ESPN_DAYS_BACK',3,minimum=0); ESPN_DAYS_FORWARD=env_config.integer('ESPN_DAYS_FORWARD',7,minimum=0)
 
 # Phase 11 audit fix: provider refreshes used to run synchronously under
@@ -378,7 +388,12 @@ def init_db():
   if c.execute('SELECT COUNT(*) FROM matches').fetchone()[0]==0:
    for m in DEMO: save_match(c,m,'demo')
 def save_match(c,m,source):
- SEO_CONTEXT_CACHE['data']=None
+ # Throttled invalidation: clearing on every write defeated the cache
+ # outright (see SEO_CONTEXT_TTL note above). At most one clear per
+ # TTL window; the context rebuilds at most once per window after that.
+ now=time.time()
+ if now-SEO_CONTEXT_CACHE.get('invalidated_at',0)>=SEO_CONTEXT_TTL:
+  SEO_CONTEXT_CACHE['data']=None; SEO_CONTEXT_CACHE['invalidated_at']=now
  lid='league:'+str(m.get('league','Unknown')).lower().replace(' ','-'); hid='team:'+str(m['home']).lower().replace(' ','-'); aid='team:'+str(m['away']).lower().replace(' ','-')
  c.execute('INSERT OR IGNORE INTO leagues VALUES(?,?,?)',(lid,m.get('league','Unknown'),m.get('country','')))
  c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(hid,m['home'],m.get('country',''))); c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(aid,m['away'],m.get('country','')))
@@ -761,11 +776,13 @@ class Handler(SimpleHTTPRequestHandler):
   Phase 11 audit fix: this context (all stored matches + team/league
   directories + the full player index) was rebuilt from the stores on
   EVERY page request (~140 ms CPU per page, multiplying under load).
-  It is now cached for CACHE_TTL seconds — the same staleness bound the
-  sitemap cache already uses — rebuilt under LOCK on expiry, and
-  invalidated immediately by save_match() whenever a match is written."""
+  It is now cached for SEO_CONTEXT_TTL seconds — rebuilt under LOCK on
+  expiry, and invalidated by save_match() at most once per TTL window
+  (throttled: the old per-write clear defeated the cache outright and
+  rebuilt a full-table scan on every deep-link render — Neon quota
+  diagnosis, audit cycle 17, 2026-11-30)."""
   cached=SEO_CONTEXT_CACHE['data']
-  if cached is not None and time.time()-SEO_CONTEXT_CACHE['at']<CACHE_TTL:
+  if cached is not None and time.time()-SEO_CONTEXT_CACHE['at']<SEO_CONTEXT_TTL:
    matches,matches_by_id,teams,leagues,players=cached
    return matches,matches_by_id,teams,leagues,players,CanonicalStore(CANONICAL_DB)
   with LOCK:
@@ -791,7 +808,15 @@ class Handler(SimpleHTTPRequestHandler):
   statistics=[d['payload'] for d in details if d.get('entity_type')=='statistics']
   ratings=[]
   if match_id.startswith('espn-'):
-   ratings=ratings_module.match_ratings(store,{match_id:match},match_id)
+   # Neon quota fix: match_ratings() re-scans ALL persisted lineups and
+   # events per call; cache the per-match result for INTELLIGENCE_TTL.
+   # Key differs from the /api/ratings/match endpoint cache, which
+   # stores the full payload dict, not the bare ratings list.
+   _srk='int:seo-ratings-match:'+match_id
+   ratings=APP_CACHE.get(_srk)
+   if ratings is None:
+    ratings=ratings_module.match_ratings(store,{match_id:match},match_id)
+    APP_CACHE.set(_srk,ratings,INTELLIGENCE_TTL)
   match=_enrich_match_venue(match)
   body,noindex=seo_pages.render_match_page(base,match,events,lineups,statistics,ratings,players)
   return self.send_text(body,'text/html; charset=utf-8',cache_control=f'public, max-age={SEO_TTL}')
@@ -1502,6 +1527,11 @@ class Handler(SimpleHTTPRequestHandler):
    kind=q.get('type',['team'])[0].strip().lower()
    metric=q.get('metric',['points' if kind=='team' else 'goals'])[0].strip().lower()
    league=q.get('league',[''])[0].strip()
+   # Neon quota fix (cycle 17): both kinds read the whole matches or
+   # events table per call; cache per params.
+   _kk=f"int:rankings:{kind}:{metric}:{league}:{q.get('limit',[''])[0]}"
+   _kh=APP_CACHE.get(_kk)
+   if isinstance(_kh,dict):return self.send_json(_kh)
    if kind=='team':
     with connect() as c:
      matches=[dict(r) for r in c.execute("SELECT l.name AS league,ht.id AS home_id,ht.name AS home,at.id AS away_id,at.name AS away,m.status,m.home_score,m.away_score FROM matches m JOIN teams ht ON ht.id=m.home_id JOIN teams at ON at.id=m.away_id LEFT JOIN leagues l ON l.id=m.league_id WHERE (?='' OR l.name=? OR l.id=?)",(league,league,league))]
@@ -1516,10 +1546,15 @@ class Handler(SimpleHTTPRequestHandler):
     except ValueError as exc:return self.send_json({'error':str(exc)},400)
    else:return self.send_json({'error':'type must be team or player'},400)
    result.update({'league_filter':league or None,'ranking_type':kind})
+   APP_CACHE.set(_kk,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/stats/top-scorers':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
+   # Neon quota fix (cycle 17): reads the whole events table per call.
+   _ck=f"int:top-scorers:{limit}"
+   _ch=APP_CACHE.get(_ck)
+   if isinstance(_ch,dict):return self.send_json(_ch)
    # Phase 5: scorers and assists share ONE derivation path — the
    # stored events the rankings endpoint already counts — via
    # services.api.player_leaderboards. (Previously top-assists read a
@@ -1529,10 +1564,16 @@ class Handler(SimpleHTTPRequestHandler):
     events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
    result=_top_scorers(events,limit)
    for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
+   APP_CACHE.set(_ck,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/stats/top-assists':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
+   # Neon quota fix (cycle 17): scans ALL persisted event payloads per
+   # call; cache per limit.
+   _ak2=f"int:top-assists:{limit}"
+   _ah2=APP_CACHE.get(_ak2)
+   if isinstance(_ah2,dict):return self.send_json(_ah2)
    from services.api.player_leaderboards import top_assists as _top_assists
    with connect() as c:
     events=[dict(r) for r in c.execute("SELECT e.id,e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
@@ -1548,6 +1589,7 @@ class Handler(SimpleHTTPRequestHandler):
     if assist:event['assist']=assist
    result=_top_assists(events,limit)
    for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
+   APP_CACHE.set(_ak2,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/players/profile':
    name=q.get('player',[''])[0].strip(); team=q.get('team',[None])[0]
@@ -1572,20 +1614,37 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/ratings/elo':
    from services.api.elo import compute_elo, predict_elo
    league_id=q.get('league_id',[None])[0] or None
+   home_id=q.get('home_id',[None])[0];away_id=q.get('away_id',[None])[0]
+   # Neon quota fix (cycle 17): this branch reads the whole matches
+   # table (~3.6 MB from Neon) on every call; cache per params.
+   _ek=f"int:elo:{league_id or ''}:{home_id or ''}:{away_id or ''}"
+   _eh=APP_CACHE.get(_ek)
+   if isinstance(_eh,dict):return self.send_json(_eh)
    with connect() as c:
     history=[dict(r) for r in c.execute("""SELECT id,league_id,home_id,away_id,kickoff,status,home_score,away_score,source
       FROM matches WHERE lower(source)<>'demo' ORDER BY kickoff,id""")]
-   home_id=q.get('home_id',[None])[0];away_id=q.get('away_id',[None])[0]
    try:
     if home_id and away_id:
-     return self.send_json({'item':predict_elo(history,home_id,away_id,league_id)})
+     _er={'item':predict_elo(history,home_id,away_id,league_id)}
+     APP_CACHE.set(_ek,_er,INTELLIGENCE_TTL)
+     return self.send_json(_er)
    except ValueError as exc:return self.send_json({'error':str(exc)},422)
-   return self.send_json(compute_elo(history,league_id))
+   _er=compute_elo(history,league_id)
+   APP_CACHE.set(_ek,_er,INTELLIGENCE_TTL)
+   return self.send_json(_er)
   if p.path=='/api/ratings/methodology':
    return self.send_json(ratings_module.methodology())
   if p.path=='/api/ratings/match':
    match_id=q.get('match',[''])[0].strip()
    if not match_id:return self.send_json({'error':'match query parameter is required'},400)
+   # Neon quota fix (cycle 17): match_ratings() re-scans ALL persisted
+   # lineups and events per call. Cache the raw payload only while the
+   # premium gate is off — when premium is on, the payload depends on
+   # the viewer, so no cross-viewer caching.
+   _rk='int:ratings-match:'+match_id
+   if not monetization.premium_enabled():
+    _rh=APP_CACHE.get(_rk)
+    if isinstance(_rh,dict):return self.send_json(_rh)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
    if match_id not in matches_by_id:return self.send_json({'error':'match not found'},404)
    rows=ratings_module.match_ratings(CanonicalStore(CANONICAL_DB),matches_by_id,match_id)
@@ -1597,19 +1656,42 @@ class Handler(SimpleHTTPRequestHandler):
     _,premium=self.viewer_premium()
     payload['items'],locked=monetization.gate_ratings(rows,premium)
     payload['premium']=premium;payload['premium_locked']=locked
+   else:
+    APP_CACHE.set(_rk,payload,INTELLIGENCE_TTL)
    return self.send_json(payload)
   if p.path=='/api/ratings/season':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])));min_apps=max(1,int(q.get('min_appearances',['1'])[0]))
    except ValueError:return self.send_json({'error':'limit and min_appearances must be integers'},400)
+   # Neon quota fix (cycle 17): season_ratings() re-scans ALL persisted
+   # lineups and events per call; cache per params.
+   _sk=f"int:ratings-season:{limit}:{min_apps}"
+   _sh=APP_CACHE.get(_sk)
+   if isinstance(_sh,dict):return self.send_json(_sh)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
    rows=ratings_module.season_ratings(CanonicalStore(CANONICAL_DB),matches_by_id,limit,min_apps)
-   return self.send_json({'items':rows,'source':ratings_module.SOURCE,'methodology_version':ratings_module.VERSION})
+   _sr={'items':rows,'source':ratings_module.SOURCE,'methodology_version':ratings_module.VERSION}
+   APP_CACHE.set(_sk,_sr,INTELLIGENCE_TTL)
+   return self.send_json(_sr)
   if p.path=='/api/ratings/team-of-the-week':
+   # Neon quota fix (cycle 17): team_of_the_week() re-scans ALL persisted
+   # lineups and events per call; cache it.
+   _th=APP_CACHE.get('int:team-of-the-week')
+   if isinstance(_th,dict):return self.send_json(_th)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
-   return self.send_json(ratings_module.team_of_the_week(CanonicalStore(CANONICAL_DB),matches_by_id))
+   _tr=ratings_module.team_of_the_week(CanonicalStore(CANONICAL_DB),matches_by_id)
+   APP_CACHE.set('int:team-of-the-week',_tr,INTELLIGENCE_TTL)
+   return self.send_json(_tr)
   if p.path=='/api/analytics/match':
    match_id=q.get('match',[''])[0].strip()
    if not match_id:return self.send_json({'error':'match query parameter is required'},400)
+   # Neon quota fix (cycle 17): match_analytics() re-scans ALL persisted
+   # statistics and events per call. Cache the raw result only while the
+   # premium gate is off — when premium is on, the payload depends on
+   # the viewer, so no cross-viewer caching.
+   _ak='int:analytics-match:'+match_id
+   if not monetization.premium_enabled():
+    _ah=APP_CACHE.get(_ak)
+    if isinstance(_ah,dict):return self.send_json(_ah)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
    if match_id not in matches_by_id:return self.send_json({'error':'match not found'},404)
    result=analytics_module.match_analytics(CanonicalStore(CANONICAL_DB),matches_by_id,match_id)
@@ -1620,6 +1702,8 @@ class Handler(SimpleHTTPRequestHandler):
     _,premium=self.viewer_premium()
     result,locked=monetization.gate_analytics(result,premium)
     result['premium']=premium;result['premium_locked']=locked
+   else:
+    APP_CACHE.set(_ak,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/broadcast/guide':
    region=q.get('region',['MENA'])[0].strip().upper() or 'MENA'
