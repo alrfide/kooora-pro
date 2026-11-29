@@ -4,14 +4,12 @@ name: Sync fixtures (ESPN recent + OpenLigaDB)
 # window every 6 hours. Every sync script is idempotent — re-runs
 # insert 0 duplicates (dedup is enforced by canonical match keys).
 #
-# PERSISTENT STORE STATUS: GitHub Actions runners are ephemeral, so
-# scheduled syncs only become meaningful once a persistent store is
-# wired (free Neon or Supabase Postgres — OWNER SIGNUP STILL PENDING).
-# Until repository variable KOOORA_PERSISTENT_DB_CONFIGURED=true and
-# secret PRIMARY_DATABASE_URL exist, this workflow runs the same
-# pipeline against a THROWAWAY SQLite store and validates it
-# (pipeline smoke proof), then discards it. It never pretends to have
-# updated production data.
+# PERSISTENT STORE STATUS: Neon Postgres is wired (2026-11-29 cutover):
+# repository variable KOOORA_PERSISTENT_DB_CONFIGURED=true and secrets
+# PRIMARY_DATABASE_URL / CANONICAL_DATABASE_URL exist, so scheduled
+# syncs write to the shared Neon databases. If the variable is ever
+# unset, this workflow falls back to the throwaway-store smoke below
+# (pipeline proof only, nothing persisted).
 
 on:
   schedule:
@@ -38,9 +36,18 @@ jobs:
         env:
           KOOORA_PRIMARY_BACKEND: postgres
           PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+          KOOORA_CANONICAL_BACKEND: postgres
+          CANONICAL_DATABASE_URL: ${{ secrets.CANONICAL_DATABASE_URL }}
         run: |
           python services/workers/sync_espn.py --days-back 1 --days-forward 2
           python services/workers/sync_openligadb.py
+          # Player-data enrichment (daily audit 2026-11-29): persists
+          # events/lineups/statistics for finished matches into Neon, so
+          # top-scorers, assists, team-of-the-week and match centres stay
+          # filled. Idempotent; skips already-covered matches. The
+          # canonical env above is required: lineups/statistics land in
+          # the canonical store, events in the primary store.
+          python services/workers/sync_player_data.py
       - name: Pipeline smoke on a throwaway store (persistent store pending)
         if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
         run: |
