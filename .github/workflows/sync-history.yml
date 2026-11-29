@@ -38,7 +38,11 @@ jobs:
           PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
         run: |
           python services/workers/sync_football_json.py
-          python services/workers/validate_data.py
+          # NOTE: validate_data.py reads a SQLite file read-only; in the
+          # persistent step the store is PostgreSQL, so there is no file
+          # to validate (it failed this step with "unable to open
+          # database file" on 2026-11-28). File validation stays in the
+          # throwaway-store step below, where a SQLite file exists.
       - name: Idempotency proof on a throwaway store (persistent store pending)
         if: vars.KOOORA_PERSISTENT_DB_CONFIGURED != 'true'
         run: |
