@@ -7,7 +7,7 @@
    the new sections rendered empty. The cache name is bumped (the activate
    handler deletes v46) and shell assets are now stale-while-revalidate:
    instant from cache, always refreshed from the network in the background. */
-const CACHE_NAME='kooora-pro-shell-v49';
+const CACHE_NAME='kooora-pro-shell-v50';
 const SHELL=['/','/index.html','/style.css','/app.js','/manifest.webmanifest','/offline.html','/icons/icon.svg','/icons/icon-192.png','/icons/icon-512.png','/fonts/cairo-arabic.woff2','/fonts/cairo-latin.woff2'];
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));

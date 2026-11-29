@@ -21,7 +21,7 @@ class MobilePWATests(unittest.TestCase):
         worker = (FRONT / "service-worker.js").read_text()
         self.assertIn("url.pathname==='/api/matches'", worker)
         self.assertIn("request.method!=='GET'", worker)
-        self.assertIn("kooora-pro-shell-v49", worker)
+        self.assertIn("kooora-pro-shell-v50", worker)
 
     def test_mobile_account_session_persists(self):
         app = (FRONT / "app.js").read_text()

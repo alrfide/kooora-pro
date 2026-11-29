@@ -149,14 +149,19 @@ function searchSetActive(index){
  const current=searchState.results.querySelector(`[data-search-index="${searchState.active}"]`);
  if(current){searchState.input.setAttribute('aria-activedescendant',current.id);current.scrollIntoView({block:'nearest'});}
 }
+function searchOpenProfile(type,id){
+ if(window.KoooraDirectory){window.KoooraDirectory.open(type,id);return;}
+ if(typeof openCatalogProfile==='function'){openCatalogProfile(type,id);return;}
+ loadView('/views/directory.js',()=>{if(window.KoooraDirectory)window.KoooraDirectory.open(type,id);else if(typeof openCatalogProfile==='function')openCatalogProfile(type,id);},()=>{});
+}
 function searchOpenItem(item){
  if(!item)return;
  searchRemember(searchState.query);
  searchClose();
  if(item.type==='match'){openMatchDetail(item.id);return;}
- if(item.type==='team'){if(window.KoooraTeamOpen)window.KoooraTeamOpen(item.id);else openCatalogProfile('team',item.id);return;}
+ if(item.type==='team'){if(window.KoooraTeamOpen)window.KoooraTeamOpen(item.id);else searchOpenProfile('team',item.id);return;}
  if(item.type==='league'){const slug=typeof LEAGUE_NAME_TO_SLUG!=='undefined'?LEAGUE_NAME_TO_SLUG[item.name]:null;openLeagueView(slug||item.name);return;}
- openCatalogProfile('player',item.id);
+ searchOpenProfile('player',item.id);
 }
 function searchClick(event){
  const target=event.target;

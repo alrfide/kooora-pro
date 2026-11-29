@@ -28,9 +28,9 @@
     },
     "directory": {
       "root": "#directory",
-      "renderer": "searchDirectory",
+      "renderer": "loadDirectorySection",
       "state": "catalogData",
-      "bundle": "app.js"
+      "bundle": "views/directory.js"
     },
     "scouting": {
       "root": "#scouting",

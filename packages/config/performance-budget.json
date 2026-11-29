@@ -30,7 +30,7 @@
     "apps/admin/style.css": 10000
   },
   "initial_payload": {
-    "web": 176500,
+    "web": 175000,
     "admin": 70000
   },
   "html_rules": {
