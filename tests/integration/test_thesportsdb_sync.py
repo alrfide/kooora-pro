@@ -237,5 +237,120 @@ class SyncClubTests(unittest.TestCase):
         self.assertIn('throttled', result['error'])
 
 
+class FetchTeamRetryTests(unittest.TestCase):
+    """fetch_team retries search spellings (live defects, 2026-11-29).
+
+    TheSportsDB searchteams.php is spelling-sensitive in ways the
+    canonical team_key is not — verified live with curl before this
+    fix: "Paris Saint-Germain" (hyphenated) returns {"teams": null}
+    while "Paris Saint Germain" returns the real club, and "FC Porto"
+    returns ONLY the women's volleyball namesake while "Porto" returns
+    the men's soccer club. A targeted sync-metadata dispatch for both
+    clubs failed with not_found / 0 players before this fix. Every
+    retry is still identity-verified against the ORIGINAL name, so a
+    namesake can never be filed under the requested club.
+    """
+
+    PSG = {
+        # Live searchteams.php?t=Paris Saint Germain response, verified
+        # with curl 2026-11-29 (stadium/location/formed year captured).
+        'idTeam': '133714', 'idESPN': '160', 'idAPIfootball': '85',
+        'strTeam': 'Paris Saint-Germain',
+        'strTeamAlternate': 'Paris Saint-Germain Football Club, PSG, '
+                            'Paris Saint Germain, Paris St Germain, Paris SG',
+        'strTeamShort': 'PSG', 'intFormedYear': '1970', 'strSport': 'Soccer',
+        'strLeague': 'French Ligue 1', 'strCountry': 'France',
+        'strStadium': 'Parc des Princes', 'strLocation': 'Paris, France',
+    }
+    PORTO_WOMEN = {
+        'idTeam': '157133', 'strTeam': 'FC Porto Women',
+        'strTeamAlternate': '', 'strTeamShort': '', 'intFormedYear': '0',
+        'strSport': 'Volleyball', 'strLeague': '_No League Volleyball',
+        'strCountry': '', 'strStadium': '',
+    }
+    PORTO = {
+        # Live searchteams.php?t=Porto response, verified with curl
+        # 2026-11-29 (alternates/stadium/location/formed year captured).
+        'idTeam': '134114', 'strTeam': 'Porto',
+        'strTeamAlternate': 'Futebol Clube do Porto, FC Porto, Oporto',
+        'strTeamShort': 'POR', 'intFormedYear': '1893', 'strSport': 'Soccer',
+        'strLeague': 'Portuguese Primeira Liga', 'strCountry': 'Portugal',
+        'strStadium': 'Estádio do Dragão', 'strLocation': 'Porto, Portugal',
+    }
+    PSG_TALON = {
+        'idTeam': '148003', 'strTeam': 'PSG Talon', 'strTeamAlternate': '',
+        'strTeamShort': '', 'intFormedYear': '2020', 'strSport': 'ESports',
+        'strLeague': 'League of Legends Pacific Championship Series',
+        'strCountry': '', 'strStadium': '',
+    }
+
+    def run_fetch(self, by_query):
+        """Stub _fetch_json with a dict query -> payload; return (calls, fetch)."""
+        import urllib.parse
+        calls = []
+
+        def fake_fetch(url):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['t'][0]
+            calls.append(query)
+            return by_query[query]
+
+        return calls, fake_fetch
+
+    def test_psg_hyphenated_retries_space_spelling(self):
+        calls, fake = self.run_fetch({
+            'Paris Saint-Germain': {'teams': None},
+            'Paris Saint Germain': {'teams': [self.PSG]},
+        })
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('Paris Saint-Germain')
+        self.assertEqual(calls, ['Paris Saint-Germain', 'Paris Saint Germain'])
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Paris Saint-Germain')
+        self.assertEqual(meta['thesportsdb_id'], '133714')
+        self.assertEqual(meta['venue'], 'Parc des Princes')
+        self.assertEqual(meta['venue_location'], 'Paris, France')
+
+    def test_fc_porto_retries_bare_name_and_rejects_women_namesake(self):
+        calls, fake = self.run_fetch({
+            'FC Porto': {'teams': [self.PORTO_WOMEN]},
+            'Porto': {'teams': [self.PORTO]},
+        })
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('FC Porto')
+        self.assertEqual(calls, ['FC Porto', 'Porto'])
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Porto')
+        self.assertEqual(meta['thesportsdb_id'], '134114')
+        self.assertEqual(meta['venue'], 'Estádio do Dragão')
+        self.assertEqual(meta['venue_location'], 'Porto, Portugal')
+
+    def test_retry_never_accepts_namesake(self):
+        # "PSG" returns only the eSports namesake; no retry spelling
+        # exists for it, and the namesake must never be filed as PSG.
+        calls, fake = self.run_fetch({'PSG': {'teams': [self.PSG_TALON]}})
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            self.assertIsNone(thesportsdb.fetch_team('PSG'))
+        self.assertEqual(calls, ['PSG'])
+
+    def test_first_spelling_hit_makes_one_call(self):
+        calls, fake = self.run_fetch(
+            {'Real Madrid': {'teams': [REAL_MADRID]}})
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('Real Madrid')
+        self.assertEqual(calls, ['Real Madrid'])
+        self.assertEqual(meta['thesportsdb_id'], '108559')
+
+    def test_search_spellings_variants(self):
+        self.assertEqual(
+            thesportsdb.search_spellings('Paris Saint-Germain'),
+            ['Paris Saint-Germain', 'Paris Saint Germain'])
+        self.assertEqual(
+            thesportsdb.search_spellings('FC Porto'), ['FC Porto', 'Porto'])
+        self.assertEqual(thesportsdb.search_spellings('Inter'), ['Inter'])
+        self.assertEqual(
+            thesportsdb.search_spellings('Real Madrid CF'),
+            ['Real Madrid CF', 'Real Madrid'])
+
+
 if __name__ == '__main__':
     unittest.main()

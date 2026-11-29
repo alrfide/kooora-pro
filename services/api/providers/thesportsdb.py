@@ -19,7 +19,7 @@ record does not carry stay None.
 """
 from __future__ import annotations
 
-import json, os, urllib.parse, urllib.request
+import json, os, re, urllib.parse, urllib.request
 from typing import Any
 
 from services.api.providers.identity import team_key
@@ -143,8 +143,59 @@ def parse_players(payload: Any) -> list[dict]:
 
 
 def fetch_team(name: str) -> dict | None:
-    url = f'{base_url()}/searchteams.php?t={urllib.parse.quote(name)}'
-    return parse_team(_fetch_json(url), requested_name=name)
+    """Fetch one club's metadata, retrying search spellings.
+
+    Tries each spelling from search_spellings(name) until one returns
+    a record whose identity matches the requested club; a provider
+    error aborts (a throttle would hit every spelling alike). Retries
+    cost extra calls ONLY on the no-match path — a club that resolves
+    on the first spelling still costs exactly one request.
+    """
+    for spelling in search_spellings(name):
+        url = f'{base_url()}/searchteams.php?t={urllib.parse.quote(spelling)}'
+        meta = parse_team(_fetch_json(url), requested_name=name)
+        if meta is not None:
+            return meta
+    return None
+
+
+# Generic club tokens dropped when building a fallback search spelling.
+# Mirrors services.api.providers.identity._GENERIC_TOKENS (the same set
+# the canonical team_key drops); kept local so this provider module
+# stays importable without the identity module's provider registry.
+_SEARCH_GENERIC_TOKENS = frozenset({
+    'fc', 'cf', 'sc', 'afc', 'sv', 'vfl', 'vfb', 'tsg', 'fk', 'sk',
+    'ac', 'as', 'us', 'ss', 'cd', 'sd', 'ca', 'club', 'the', 'fsv', 'bsc',
+})
+
+
+def search_spellings(name: str) -> list[str]:
+    """Search spellings to try, in order, for one club name.
+
+    TheSportsDB's searchteams.php is spelling-sensitive in ways the
+    canonical team_key is not — two live clubs proved it (2026-11-29):
+    "Paris Saint-Germain" (hyphenated) returns {"teams": null} while
+    "Paris Saint Germain" returns the real club (idTeam 133714), and
+    "FC Porto" returns only the women's volleyball namesake while
+    "Porto" returns the men's soccer club (idTeam 134114). Every
+    spelling is still identity-verified against the ORIGINAL name
+    (parse_team with requested_name), so a retry can never file a
+    namesake under the requested club.
+    """
+    variants: list[str] = []
+
+    def add(value: str) -> None:
+        value = ' '.join(value.split())
+        if value and value not in variants:
+            variants.append(value)
+
+    add(name)
+    add(name.replace('-', ' '))
+    tokens = [t for t in re.split(r'[\s\-]+', name)
+              if t.lower() not in _SEARCH_GENERIC_TOKENS]
+    if tokens:
+        add(' '.join(tokens))
+    return variants
 
 
 def fetch_squad(thesportsdb_team_id: str) -> list[dict]:
