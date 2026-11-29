@@ -115,6 +115,47 @@ def _enrich_match_logos(items):
     m=dict(m);m['home_logo']=home_logo;m['away_logo']=away_logo
   out.append(m)
  return out
+# Home-stadium enrichment for SEO match pages: stored history records
+# (football-json) carry no venue at all, which left the SportsEvent
+# JSON-LD without the "location" field Google Search Console requires.
+# A match is played at its HOME team's stadium, and the canonical
+# store holds that stadium (TheSportsDB metadata: venue +
+# venue_location) for its clubs. Fill ONLY a missing venue, keyed by
+# canonical team_key (aliases included); the match dict is shallow-
+# copied before any change so the shared SEO context is never mutated.
+# The map rebuilds at most once an hour; any store failure leaves the
+# match untouched.
+_VENUE_MAP={'at':0.0,'map':{}}
+def _team_venue_map():
+ now=time.time()
+ if _VENUE_MAP['map'] and now-_VENUE_MAP['at']<3600:return _VENUE_MAP['map']
+ try:
+  store=CanonicalStore(CANONICAL_DB);venues={};offset=0
+  while True:
+   page,total=store.search_entities('team','',limit=100,offset=offset)
+   for item in page:
+    attrs=item.get('attributes') or {};venue=attrs.get('venue')
+    if not venue:continue
+    entry={'venue':venue}
+    if attrs.get('venue_location'):entry['venue_location']=attrs['venue_location']
+    for name in [item.get('display_name')]+list(attrs.get('aliases') or []):
+     if name:venues.setdefault(_badge_key(name),entry)
+   offset+=len(page)
+   if not page or offset>=total:break
+  if venues:_VENUE_MAP.update(at=now,map=venues)
+  return venues
+ except Exception:
+  return _VENUE_MAP['map']
+def _enrich_match_venue(match):
+ if not isinstance(match,dict) or match.get('venue'):return match
+ venues=_team_venue_map()
+ if not venues:return match
+ entry=venues.get(_badge_key(match.get('home')))
+ if not entry:return match
+ out=dict(match);out['venue']=entry['venue']
+ if entry.get('venue_location') and not out.get('venue_location'):
+  out['venue_location']=entry['venue_location']
+ return out
 SEO_CONTEXT_CACHE={'at':0,'data':None}
 ESPN_DAYS_BACK=env_config.integer('ESPN_DAYS_BACK',3,minimum=0); ESPN_DAYS_FORWARD=env_config.integer('ESPN_DAYS_FORWARD',7,minimum=0)
 
@@ -751,6 +792,7 @@ class Handler(SimpleHTTPRequestHandler):
   ratings=[]
   if match_id.startswith('espn-'):
    ratings=ratings_module.match_ratings(store,{match_id:match},match_id)
+  match=_enrich_match_venue(match)
   body,noindex=seo_pages.render_match_page(base,match,events,lineups,statistics,ratings,players)
   return self.send_text(body,'text/html; charset=utf-8',cache_control=f'public, max-age={SEO_TTL}')
  def serve_team_page(self,slug):

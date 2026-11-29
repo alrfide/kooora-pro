@@ -475,6 +475,55 @@ def _team_ref(base: str, name: str) -> dict:
     return ref
 
 
+# Search Console asks SportsEvent pages for two more fields that are
+# deliberately NOT emitted: "offers" (the platform sells no tickets —
+# inventing one would be fabricated data) and "endDate" (no source
+# records a real full-time timestamp; kickoff + 90' would be a guess).
+DEFAULT_EVENT_IMAGE = '/icons/icon-512.png'
+
+
+def match_description(match: dict) -> str:
+    """Fact-based one-liner built only from the stored record itself —
+    the same sentence render_match_page uses as its meta description:
+    teams, league, status, score and date."""
+    home, away = str(match.get('home') or ''), str(match.get('away') or '')
+    league = str(match.get('league') or '')
+    status_label = STATUS_AR.get(str(match.get('status') or ''), str(match.get('status') or ''))
+    hs, as_ = match.get('home_score'), match.get('away_score')
+    score_txt = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else 'لم تُسجَّل نتيجة بعد'
+    return (home + ' ضد ' + away + ' في ' + league + ' — ' + status_label +
+            '، النتيجة: ' + score_txt + '، بتاريخ ' + (_date_of(match.get('kickoff')) or '') +
+            '. أحداث المباراة والتشكيلات والتقييمات من بيانات KOOORA PRO المخزّنة.')
+
+
+def _location_node(match: dict) -> dict | None:
+    """Place node from the match's own venue data. The venue may be a
+    plain name, or a dict (ESPN summaries carry {name, city, country});
+    the location text may ride inside the dict ('location' /
+    'venue_location' / city+country) or as a sibling 'venue_location'
+    field on the match (canonical home-stadium enrichment)."""
+    venue = match.get('venue')
+    name = None
+    location = None
+    if isinstance(venue, dict):
+        if venue.get('name'):
+            name = str(venue['name'])
+        location = venue.get('location') or venue.get('venue_location')
+        if not location:
+            parts = [str(venue[k]) for k in ('city', 'country') if venue.get(k)]
+            location = ', '.join(parts) or None
+    elif isinstance(venue, str) and venue.strip():
+        name = venue.strip()
+    if not location:
+        location = match.get('venue_location')
+    if not name:
+        return None
+    node = {'@type': 'Place', 'name': name}
+    if location and str(location).strip():
+        node['address'] = str(location).strip()
+    return node
+
+
 def match_jsonld(match: dict, base: str) -> dict:
     home = str(match.get('home') or '')
     away = str(match.get('away') or '')
@@ -482,18 +531,21 @@ def match_jsonld(match: dict, base: str) -> dict:
     event_status = ('https://schema.org/EventCompleted' if status in FINAL_STATUSES
                     else 'https://schema.org/EventInProgress' if status in LIVE_STATUSES
                     else 'https://schema.org/EventScheduled')
+    home_ref, away_ref = _team_ref(base, home), _team_ref(base, away)
     node = {'@context': 'https://schema.org', '@type': 'SportsEvent',
             'name': home + ' ضد ' + away if home and away else (home or away),
             'sport': 'Soccer', 'eventStatus': event_status,
-            'homeTeam': _team_ref(base, home), 'awayTeam': _team_ref(base, away),
-            'competitor': [_team_ref(base, home), _team_ref(base, away)]}
+            'description': match_description(match),
+            'homeTeam': home_ref, 'awayTeam': away_ref,
+            'competitor': [home_ref, away_ref],
+            'performer': [home_ref, away_ref]}
     if match.get('kickoff'):
         node['startDate'] = str(match['kickoff'])
-    venue = match.get('venue')
-    if isinstance(venue, dict) and venue.get('name'):
-        node['location'] = {'@type': 'Place', 'name': str(venue['name'])}
-    elif isinstance(venue, str) and venue.strip():
-        node['location'] = {'@type': 'Place', 'name': venue.strip()}
+    location = _location_node(match)
+    if location:
+        node['location'] = location
+    images = [str(match[k]) for k in ('home_logo', 'away_logo') if match.get(k)]
+    node['image'] = images or [(base + DEFAULT_EVENT_IMAGE) if base else DEFAULT_EVENT_IMAGE]
     return node
 
 
@@ -522,9 +574,7 @@ def render_match_page(base: str, match: dict, events: list, lineups: list,
     hs, as_ = match.get('home_score'), match.get('away_score')
     score_txt = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else 'لم تُسجَّل نتيجة بعد'
     title = home + ' ضد ' + away + ' — ' + league + ' | KOOORA PRO'
-    description = (home + ' ضد ' + away + ' في ' + league + ' — ' + status_label +
-                   '، النتيجة: ' + score_txt + '، بتاريخ ' + (_date_of(match.get('kickoff')) or '') +
-                   '. أحداث المباراة والتشكيلات والتقييمات من بيانات KOOORA PRO المخزّنة.')
+    description = match_description(match)
     body = []
     if demo:
         body.append('<p class="demo">بيانات تجريبية (DEMO) — هذه المباراة جزء من بيانات العرض التوضيحي وليست مباراة حقيقية.</p>')
