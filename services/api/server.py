@@ -1036,6 +1036,7 @@ class Handler(SimpleHTTPRequestHandler):
      if needle in ' '.join((home,away,league_name)).casefold():
       results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
    if kind in {'all','player','team','league'}:
+    canonical_counts={}
     try:
      # NOTE (daily audit 2026-11-29): GlobalDataHub is ALSO imported inside
      # do_GET by later branches, which makes the name a do_GET local --
@@ -1046,10 +1047,32 @@ class Handler(SimpleHTTPRequestHandler):
      hub=GlobalDataHub(CANONICAL_DB)
      for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
       found=hub.search(entity_kind,term,limit=limit).get('items',[])
+      canonical_counts[entity_kind]=len(found)
       results.extend({'type':entity_kind,'id':x.get('id'),'name':x.get('display_name'),
                       'country':(x.get('attributes') or {}).get('country','')} for x in found)
     except Exception as exc:
      print('Canonical search unavailable:',type(exc).__name__)
+    # Fallback (daily audit 2026-11-30): when canonical holds nothing for
+    # a kind -- degraded store, e.g. the Neon quota freeze -- supplement
+    # from the stored match catalogue (teams/leagues tables) and, for
+    # players, from profiles derived from stored lineups. Real stored
+    # data only, never invented; canonical stays primary, so this runs
+    # only when it returned zero for that kind.
+    for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
+     if canonical_counts.get(entity_kind,0)>0:continue
+     try:
+      if entity_kind in {'team','league'}:
+       table='teams' if entity_kind=='team' else 'leagues'
+       with connect() as c:rows=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+term+'%',limit))]
+       seen={str(x.get('id')) for x in results if x.get('type')==entity_kind}
+       results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
+      elif entity_kind=='player':
+       from services.api.derived_players import derived_player_profiles
+       from services.api.persistence import CanonicalStore
+       derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if term.casefold() in str(p['player']).casefold()]
+       results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
+     except Exception as exc:
+      print('Search catalogue fallback unavailable:',type(exc).__name__)
    results.sort(key=lambda x:(x.get('type',''),str(x.get('name') or x.get('home') or ''),str(x.get('id') or '')))
    response={'query':term,'type':kind,'items':results[:limit],'total':len(results),'source':source}
    APP_CACHE.set(cache_key,response,SEARCH_CACHE_TTL)

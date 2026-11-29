@@ -110,6 +110,45 @@ class SearchOverlayIntegrationTests(unittest.TestCase):
                             and item.get("name") == "Arsenal" and item.get("country") == "England"
                             for item in data["items"]), body)
 
+    def test_search_api_falls_back_to_match_catalog_team(self):
+        # Regression (daily audit 2026-11-30): with canonical empty for a
+        # team (degraded store, e.g. the Neon quota freeze), /api/search
+        # returned [] even though the stored match catalogue holds the
+        # club. Chelsea is in the fixture's teams table, not canonical.
+        status, body, _ = self.get("/api/search?q=Chelsea&type=team&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(any(item.get("type") == "team" and item.get("name") == "Chelsea"
+                            for item in data["items"]), body)
+
+    def test_search_api_falls_back_to_match_catalog_league(self):
+        # Same fallback for leagues: La Liga lives only in the stored
+        # leagues table, never in canonical.
+        fixture = dict(REAL_FIXTURE)
+        fixture.update({"id": "espn-search-liga", "league": "La Liga",
+                        "country": "Spain", "home": "Real Madrid",
+                        "away": "Barcelona", "kickoff": "2026-11-27T21:00:00Z"})
+        with self.store.connect() as connection:
+            server.save_match(connection, fixture, "espn")
+        status, body, _ = self.get("/api/search?q=Liga&type=league&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(any(item.get("type") == "league" and item.get("name") == "La Liga"
+                            for item in data["items"]), body)
+
+    def test_search_api_falls_back_to_derived_player(self):
+        # Same fallback for players: a lineup record in canonical source
+        # data, no canonical player entity -- the derived profile answers.
+        from services.api.persistence import CanonicalStore
+        CanonicalStore(server.CANONICAL_DB).record_source("espn", "lineup", "m-search:X", {
+            "fixture_id": "m-search", "team": "Arsenal",
+            "players": [{"name": "Test Striker", "position": "ST", "starter": True}]})
+        status, body, _ = self.get("/api/search?q=Striker&type=player&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(any(item.get("type") == "player" and item.get("name") == "Test Striker"
+                            for item in data["items"]), body)
+
     def test_search_api_returns_canonical_player(self):
         status, body, _ = self.get("/api/search?q=Sima&type=player&limit=10")
         self.assertEqual(status, 200)
