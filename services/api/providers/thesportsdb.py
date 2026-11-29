@@ -22,6 +22,8 @@ from __future__ import annotations
 import json, os, urllib.parse, urllib.request
 from typing import Any
 
+from services.api.providers.identity import team_key
+
 SOURCE = 'thesportsdb'
 MAX_BYTES = 4 * 1024 * 1024
 # Positions TheSportsDB lists for non-playing staff in squad responses.
@@ -63,12 +65,40 @@ def _int(value: Any) -> int | None:
         return None
 
 
-def parse_team(payload: Any) -> dict | None:
-    """Parse a searchteams payload into a canonical team-metadata dict."""
+def _identity_matches(team: dict, wanted_key: str) -> bool:
+    """True when a raw searchteams record IS the requested club.
+
+    Identity is the canonical team_key of the club's own name or of
+    any of its declared alternate names — never a substring or a
+    namesake (searching "Inter" returns CF Intercity, whose key
+    "intercity" is not "inter", so it can never be filed as Inter).
+    """
+    if team_key(team.get('strTeam')) == wanted_key:
+        return True
+    for part in str(team.get('strTeamAlternate') or '').split(','):
+        if part.strip() and team_key(part) == wanted_key:
+            return True
+    return False
+
+
+def parse_team(payload: Any, requested_name: str | None = None) -> dict | None:
+    """Parse a searchteams payload into a canonical team-metadata dict.
+
+    With ``requested_name`` the payload is scanned for the record whose
+    identity matches the request (see _identity_matches); when no
+    record matches, None is returned — a namesake is never filed under
+    the requested club. Without it, the legacy first result is used.
+    """
     teams = (payload or {}).get('teams') or []
     if not teams:
         return None
-    team = teams[0]
+    if requested_name is None:
+        team = teams[0]
+    else:
+        wanted = team_key(requested_name)
+        team = next((t for t in teams if _identity_matches(t, wanted)), None)
+        if team is None:
+            return None
     aliases = [part.strip() for part in str(team.get('strTeamAlternate') or '').split(',')
                if part.strip() and part.strip() != team.get('strTeam')]
     return {
@@ -108,7 +138,7 @@ def parse_players(payload: Any) -> list[dict]:
 
 def fetch_team(name: str) -> dict | None:
     url = f'{base_url()}/searchteams.php?t={urllib.parse.quote(name)}'
-    return parse_team(_fetch_json(url))
+    return parse_team(_fetch_json(url), requested_name=name)
 
 
 def fetch_squad(thesportsdb_team_id: str) -> list[dict]:
