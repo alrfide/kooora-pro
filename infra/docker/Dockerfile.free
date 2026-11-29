@@ -2,8 +2,12 @@
 # Build context: repository root. The monorepo phase (Phase 1) moved the
 # public bundle to apps/web, the gateway to services/api, the jobs to
 # services/workers and this launcher to infra/docker.
-# This image intentionally installs no third-party Python packages: the
-# free single-instance path uses SQLite and memory caches/sessions only.
+# This image installs exactly one third-party Python package set: the
+# PostgreSQL driver (requirements-postgres.txt), so the same image can
+# run on SQLite (default) or on a persistent Postgres (Neon) when the
+# platform sets KOOORA_PRIMARY_BACKEND/KOOORA_CANONICAL_BACKEND to
+# postgres. Without the driver the server refuses to boot in postgres
+# mode (proven by the failed cutover deploy dep-dc5pi0e1egvs73cqns0g).
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 \
     DATA_PROVIDER=espn APP_TOPOLOGY=single \
@@ -15,6 +19,8 @@ COPY services/workers ./services/workers
 COPY database ./database
 COPY infra/docker ./infra/docker
 COPY docs ./docs
+COPY requirements-postgres.txt ./requirements-postgres.txt
+RUN pip install --no-cache-dir -r requirements-postgres.txt
 RUN mkdir -p /app/database \
  && chmod +x /app/infra/docker/start-free.sh \
  && useradd --create-home --uid 10001 kooora \

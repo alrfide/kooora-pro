@@ -123,7 +123,22 @@ def _canonical_players(canonical_db, variant_keys: set[str]) -> list[dict]:
     try:
         from services.api.persistence import CanonicalStore
         store = CanonicalStore(canonical_db)
-        items, _total = store.search_entities('player', '', limit=500)
+        # search_entities is a public catalogue search: it clamps each
+        # page to 100 rows ordered by display_name. Filtering that
+        # single alphabetical window by club made every club whose
+        # players sort past the first 100 stored players invisible
+        # (live 2026-11-29: with ~1,100 canonical entities the Inter
+        # hub returned an empty squad although its roster records were
+        # stored). Page through the whole player catalogue instead.
+        items: list[dict] = []
+        offset = 0
+        while True:
+            page, total = store.search_entities('player', '', limit=100,
+                                                offset=offset)
+            items.extend(page)
+            offset += len(page)
+            if not page or offset >= total:
+                break
     except Exception:
         return []
     out = []
@@ -201,7 +216,14 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
         matches_by_id[row['id']] = payload
         row['demo'] = bool(payload.get('demo'))
         is_home = row.get('home_id') in variant_id_set
-        if row['status'] in FINISHED and row['home_score'] is not None:
+        # BOTH scores are required for a result: provider records can
+        # carry a finished status with one side's score missing, and
+        # comparing int > None crashed the hub handler before any
+        # response byte (live 2026-11-29: Arsenal hub dropped the
+        # connection). A one-sided record cannot honestly contribute
+        # W/D/L or goals, so it is listed with the fixtures instead.
+        if (row['status'] in FINISHED and row['home_score'] is not None
+                and row['away_score'] is not None):
             results.append(row)
             gf = row['home_score'] if is_home else row['away_score']
             ga = row['away_score'] if is_home else row['home_score']

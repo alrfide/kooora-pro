@@ -56,8 +56,8 @@ async function lgLoadScorers(){
  try{
   const r=await fetch('/api/stats/top-scorers?limit=100');const d=await r.json();
   if(!r.ok)throw Error(d.error||'Scorers unavailable');
-  const clubs=new Set(((leagueViewData.table&&leagueViewData.table.items)||[]).map(x=>String(x.team||'').casefold()));
-  leagueViewData.scorers=(d.items||[]).filter(x=>clubs.has(String(x.team||'').casefold())||(x.teams||[]).some(tm=>clubs.has(String(tm).casefold()))).slice(0,20);
+  const clubs=new Set(((leagueViewData.table&&leagueViewData.table.items)||[]).map(x=>String(x.team||'').toLowerCase()));
+  leagueViewData.scorers=(d.items||[]).filter(x=>clubs.has(String(x.team||'').toLowerCase())||(x.teams||[]).some(tm=>clubs.has(String(tm).toLowerCase()))).slice(0,20);
  }catch(_){leagueViewData.scorersErr=true;}
  if(leagueViewData.tab==='scorers')renderLeagueView();
 }

@@ -35,6 +35,15 @@ DATABASE_PATH="${DATABASE_PATH:-$ROOT/database/kooora.db}"
 CANONICAL_DATABASE_PATH="${CANONICAL_DATABASE_PATH:-$ROOT/database/canonical.db}"
 export DATABASE_PATH CANONICAL_DATABASE_PATH
 
+# Postgres mode (persistent Neon store): GitHub Actions own the bulk
+# refreshes (history / metadata / full fixture windows on schedules).
+# The container must not re-run them: on the free instance the combined
+# passes starve the server and drop live responses mid-body (cutover
+# incident, 2026-11-29). Only the light 30-min recent ESPN window +
+# player enrichment stay in-container for live freshness.
+POSTGRES_MODE=0
+[ "$KOOORA_PRIMARY_BACKEND" = "postgres" ] && POSTGRES_MODE=1
+
 mkdir -p "$(dirname -- "$DATABASE_PATH")" "$(dirname -- "$CANONICAL_DATABASE_PATH")"
 
 log() { echo "[free-launch] $*"; }
@@ -49,6 +58,12 @@ except Exception:
     n = 0
 print(n)' 2>/dev/null || echo 0)
 case "$NON_DEMO" in ''|*[!0-9]*) NON_DEMO=0 ;; esac
+if [ "$POSTGRES_MODE" -eq 1 ]; then
+  # The probe above reads the local SQLite file, which is always empty
+  # in a fresh container — meaningless when the real store is Neon.
+  NON_DEMO=1
+  log "وضع Postgres: تخطّي مزامنة الإقلاع — المخزن الدائم تملؤه GitHub Actions."
+fi
 
 if [ "$NON_DEMO" -eq 0 ]; then
   log "مخزن فارغ — بدء المزامنة الأولى من ESPN (كل البطولات المفعّلة)…"
@@ -75,10 +90,12 @@ fi
   # cross-check, and only then the summary fan-out — all niced below
   # the server's priority.
   sleep 20
-  nice -n 10 python3 services/workers/sync_football_json.py >/dev/null 2>&1 || true
-  nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
-  nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true
-  nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
+  if [ "$POSTGRES_MODE" -eq 0 ]; then
+    nice -n 10 python3 services/workers/sync_football_json.py >/dev/null 2>&1 || true
+    nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
+    nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true
+    nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
+  fi
   TICK=0
   while true; do
     sleep 1800
@@ -89,12 +106,13 @@ fi
     nice -n 10 python3 services/workers/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
     # Every 6 h (12 ticks): full ESPN window (242 calls) + OpenLigaDB.
-    if [ $((TICK % 12)) -eq 0 ]; then
+    # Postgres mode: Actions run the full window — skip in-container.
+    if [ "$POSTGRES_MODE" -eq 0 ] && [ $((TICK % 12)) -eq 0 ]; then
       nice -n 10 python3 services/workers/sync_espn.py >/dev/null 2>&1 || true
       nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
     fi
     # Every 7 days (336 ticks): TheSportsDB club metadata batch.
-    if [ $((TICK % 336)) -eq 0 ]; then
+    if [ "$POSTGRES_MODE" -eq 0 ] && [ $((TICK % 336)) -eq 0 ]; then
       nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true
     fi
   done

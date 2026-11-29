@@ -19,8 +19,10 @@ record does not carry stay None.
 """
 from __future__ import annotations
 
-import json, os, urllib.parse, urllib.request
+import json, os, re, urllib.parse, urllib.request
 from typing import Any
+
+from services.api.providers.identity import team_key
 
 SOURCE = 'thesportsdb'
 MAX_BYTES = 4 * 1024 * 1024
@@ -63,12 +65,40 @@ def _int(value: Any) -> int | None:
         return None
 
 
-def parse_team(payload: Any) -> dict | None:
-    """Parse a searchteams payload into a canonical team-metadata dict."""
+def _identity_matches(team: dict, wanted_key: str) -> bool:
+    """True when a raw searchteams record IS the requested club.
+
+    Identity is the canonical team_key of the club's own name or of
+    any of its declared alternate names — never a substring or a
+    namesake (searching "Inter" returns CF Intercity, whose key
+    "intercity" is not "inter", so it can never be filed as Inter).
+    """
+    if team_key(team.get('strTeam')) == wanted_key:
+        return True
+    for part in str(team.get('strTeamAlternate') or '').split(','):
+        if part.strip() and team_key(part) == wanted_key:
+            return True
+    return False
+
+
+def parse_team(payload: Any, requested_name: str | None = None) -> dict | None:
+    """Parse a searchteams payload into a canonical team-metadata dict.
+
+    With ``requested_name`` the payload is scanned for the record whose
+    identity matches the request (see _identity_matches); when no
+    record matches, None is returned — a namesake is never filed under
+    the requested club. Without it, the legacy first result is used.
+    """
     teams = (payload or {}).get('teams') or []
     if not teams:
         return None
-    team = teams[0]
+    if requested_name is None:
+        team = teams[0]
+    else:
+        wanted = team_key(requested_name)
+        team = next((t for t in teams if _identity_matches(t, wanted)), None)
+        if team is None:
+            return None
     aliases = [part.strip() for part in str(team.get('strTeamAlternate') or '').split(',')
                if part.strip() and part.strip() != team.get('strTeam')]
     return {
@@ -76,7 +106,13 @@ def parse_team(payload: Any) -> dict | None:
         'aliases': aliases,
         'badge': team.get('strBadge'), 'logo': team.get('strBadge'),
         'venue': team.get('strStadium'),
-        'venue_location': team.get('strStadiumLocation'),
+        # The live API no longer returns strStadiumLocation (absent in
+        # current searchteams responses; the stored fixture carries it
+        # as null) — the location now arrives as strLocation
+        # (e.g. "Holloway, London, England" for Arsenal). Reading only
+        # the retired key stored venue_location=null for every club
+        # (live Neon 2026-11-29: 0 of 160 team entities had one).
+        'venue_location': team.get('strStadiumLocation') or team.get('strLocation'),
         'formed_year': _int(team.get('intFormedYear')),
         'league': team.get('strLeague'), 'country': team.get('strCountry'),
         'thesportsdb_id': str(team.get('idTeam')) if team.get('idTeam') else None,
@@ -107,8 +143,59 @@ def parse_players(payload: Any) -> list[dict]:
 
 
 def fetch_team(name: str) -> dict | None:
-    url = f'{base_url()}/searchteams.php?t={urllib.parse.quote(name)}'
-    return parse_team(_fetch_json(url))
+    """Fetch one club's metadata, retrying search spellings.
+
+    Tries each spelling from search_spellings(name) until one returns
+    a record whose identity matches the requested club; a provider
+    error aborts (a throttle would hit every spelling alike). Retries
+    cost extra calls ONLY on the no-match path — a club that resolves
+    on the first spelling still costs exactly one request.
+    """
+    for spelling in search_spellings(name):
+        url = f'{base_url()}/searchteams.php?t={urllib.parse.quote(spelling)}'
+        meta = parse_team(_fetch_json(url), requested_name=name)
+        if meta is not None:
+            return meta
+    return None
+
+
+# Generic club tokens dropped when building a fallback search spelling.
+# Mirrors services.api.providers.identity._GENERIC_TOKENS (the same set
+# the canonical team_key drops); kept local so this provider module
+# stays importable without the identity module's provider registry.
+_SEARCH_GENERIC_TOKENS = frozenset({
+    'fc', 'cf', 'sc', 'afc', 'sv', 'vfl', 'vfb', 'tsg', 'fk', 'sk',
+    'ac', 'as', 'us', 'ss', 'cd', 'sd', 'ca', 'club', 'the', 'fsv', 'bsc',
+})
+
+
+def search_spellings(name: str) -> list[str]:
+    """Search spellings to try, in order, for one club name.
+
+    TheSportsDB's searchteams.php is spelling-sensitive in ways the
+    canonical team_key is not — two live clubs proved it (2026-11-29):
+    "Paris Saint-Germain" (hyphenated) returns {"teams": null} while
+    "Paris Saint Germain" returns the real club (idTeam 133714), and
+    "FC Porto" returns only the women's volleyball namesake while
+    "Porto" returns the men's soccer club (idTeam 134114). Every
+    spelling is still identity-verified against the ORIGINAL name
+    (parse_team with requested_name), so a retry can never file a
+    namesake under the requested club.
+    """
+    variants: list[str] = []
+
+    def add(value: str) -> None:
+        value = ' '.join(value.split())
+        if value and value not in variants:
+            variants.append(value)
+
+    add(name)
+    add(name.replace('-', ' '))
+    tokens = [t for t in re.split(r'[\s\-]+', name)
+              if t.lower() not in _SEARCH_GENERIC_TOKENS]
+    if tokens:
+        add(' '.join(tokens))
+    return variants
 
 
 def fetch_squad(thesportsdb_team_id: str) -> list[dict]:

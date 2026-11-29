@@ -1,0 +1,356 @@
+"""TheSportsDB identity-verified resolution + club-level sync.
+
+Guards two live defects found on 2026-11-29:
+
+* fetch_team took searchteams.php result [0] blindly. Searching
+  "Inter" returns ONLY CF Intercity (a Spanish namesake), whose squad
+  would have been filed under Inter. parse_team now verifies identity
+  by canonical team_key (own name or any alternate) and returns None
+  when nothing in the payload IS the requested club.
+* The weekly sync walked primary teams alphabetically, one API pass
+  per spelling variant, re-burning the free key's quota on covered
+  early-alphabet clubs while Inter / Real Madrid / Liverpool /
+  Manchester City had zero stored players. The sync is now grouped
+  by club, ordered by match appearances, and skips covered clubs
+  without any API call.
+
+Everything here is offline: provider payloads are literal dicts and
+the sync tests stub thesportsdb.fetch_team / fetch_squad.
+"""
+import sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT)); sys.path.append(str(ROOT / 'services' / 'api'))
+
+from services.api.persistence import CanonicalStore
+from services.api.providers import thesportsdb
+from services.api.providers.identity import team_key
+from services.workers import sync_thesportsdb as sync
+
+
+INTERCITY = {
+    'idTeam': '140743', 'strTeam': 'Intercity',
+    'strTeamAlternate': 'CF Intercity', 'strTeamShort': 'INT',
+    'strLeague': 'Spanish Segunda RFEF', 'strCountry': 'Spain',
+    'strStadium': 'Estadio Antonio Solana', 'intFormedYear': '1990',
+}
+# The real Inter as TheSportsDB names it; its own-name key does NOT
+# reduce to "inter" (the leading "Football" token survives), so only
+# the alternate names can verify it — that is the path under test.
+INTER_MILAN = {
+    'idTeam': '108555', 'strTeam': 'Football Club Internazionale Milano',
+    'strTeamAlternate': 'Inter Milan, Inter, FC Internazionale Milano',
+    'strTeamShort': 'INT', 'strLeague': 'Italian Serie A',
+    'strCountry': 'Italy', 'strStadium': 'San Siro', 'intFormedYear': '1908',
+}
+REAL_MADRID = {
+    'idTeam': '108559', 'strTeam': 'Real Madrid CF',
+    'strTeamAlternate': 'Real Madrid, Los Blancos', 'strTeamShort': 'RMA',
+    'strLeague': 'Spanish La Liga', 'strCountry': 'Spain',
+    'strStadium': 'Estadio Santiago Bernabéu', 'intFormedYear': '1902',
+}
+
+
+class ParseTeamIdentityTests(unittest.TestCase):
+    def test_namesake_only_payload_returns_none(self):
+        payload = {'teams': [INTERCITY]}
+        self.assertIsNone(thesportsdb.parse_team(payload, 'Inter'))
+
+    def test_scans_all_results_and_matches_via_alternate(self):
+        payload = {'teams': [INTERCITY, INTER_MILAN]}
+        meta = thesportsdb.parse_team(payload, 'Inter')
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Football Club Internazionale Milano')
+        self.assertEqual(meta['thesportsdb_id'], '108555')
+
+    def test_exact_name_match(self):
+        meta = thesportsdb.parse_team({'teams': [REAL_MADRID]}, 'Real Madrid')
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Real Madrid CF')
+
+    def test_unrelated_request_returns_none(self):
+        payload = {'teams': [INTERCITY, INTER_MILAN]}
+        self.assertIsNone(thesportsdb.parse_team(payload, 'Chelsea'))
+
+    def test_legacy_without_request_returns_first_result(self):
+        payload = {'teams': [INTERCITY, INTER_MILAN]}
+        meta = thesportsdb.parse_team(payload)
+        self.assertEqual(meta['name'], 'Intercity')
+        self.assertEqual(thesportsdb.parse_team({'teams': []}), None)
+
+    def test_venue_location_reads_current_str_location_key(self):
+        # Regression (live 2026-11-29): current searchteams responses
+        # carry the stadium location ONLY as strLocation — there is no
+        # strStadiumLocation key at all — and parse_team read only the
+        # retired key, so every stored club had venue_location=null
+        # (Neon: 0 of 160 team entities) while venue itself was fine
+        # (151 of 160). Payload shape below mirrors the live Arsenal
+        # response.
+        team = dict(REAL_MADRID)
+        team['strLocation'] = 'Madrid'
+        meta = thesportsdb.parse_team({'teams': [team]}, 'Real Madrid')
+        self.assertEqual(meta['venue'], 'Estadio Santiago Bernabéu')
+        self.assertEqual(meta['venue_location'], 'Madrid')
+
+    def test_venue_location_legacy_key_still_wins_when_present(self):
+        team = dict(REAL_MADRID)
+        team['strStadiumLocation'] = 'Chamartín, Madrid'
+        team['strLocation'] = 'Madrid'
+        meta = thesportsdb.parse_team({'teams': [team]}, 'Real Madrid')
+        self.assertEqual(meta['venue_location'], 'Chamartín, Madrid')
+
+    def test_venue_location_missing_everywhere_stays_none(self):
+        meta = thesportsdb.parse_team({'teams': [REAL_MADRID]}, 'Real Madrid')
+        self.assertIsNone(meta['venue_location'])
+
+
+def fake_meta(name, tsdb_id='999'):
+    return {'name': name, 'short_name': None, 'aliases': [], 'badge': None,
+            'logo': None, 'venue': 'Some Stadium', 'venue_location': None,
+            'formed_year': 1900, 'league': 'Some League', 'country': 'X',
+            'thesportsdb_id': tsdb_id, 'espn_id': None,
+            'api_football_id': None, 'source': 'thesportsdb'}
+
+
+def fake_player(name, tsdb_id):
+    return {'name': name, 'position': 'Forward', 'nationality': 'X',
+            'date_of_birth': None, 'photo': None, 'team': 'ignored',
+            'thesportsdb_id': tsdb_id, 'source': 'thesportsdb'}
+
+
+class SyncHelpersTests(unittest.TestCase):
+    def setUp(self):
+        self.store = CanonicalStore(
+            Path(tempfile.mkdtemp()) / 'canonical.db', backend='sqlite')
+
+    def test_group_clubs_dedupes_variants_and_orders_by_count(self):
+        rows = [{'id': 'team:inter', 'name': 'Inter'},
+                {'id': 'team:arsenal', 'name': 'Arsenal'},
+                {'id': 'team:internazionale', 'name': 'Internazionale'}]
+        counts = {'team:inter': 100, 'team:internazionale': 52,
+                  'team:arsenal': 140}
+        clubs = sync.group_clubs(rows, counts)
+        self.assertEqual(len(clubs), 2)
+        self.assertEqual(clubs[0]['key'], 'inter')
+        self.assertEqual(clubs[0]['count'], 152)
+        self.assertEqual([v['name'] for v in clubs[0]['variants']],
+                         ['Inter', 'Internazionale'])
+        self.assertEqual(clubs[1]['key'], 'arsenal')
+        self.assertEqual(clubs[1]['count'], 140)
+
+    def test_club_is_covered_needs_players_and_team_entity(self):
+        self.store.ensure_entity('team', 'Arsenal', {'source': 'thesportsdb'},
+                                 entity_id='team:arsenal')
+        self.store.ensure_entity('player', 'Bukayo Saka', {'team': 'Arsenal'},
+                                 entity_id='player:saka')
+        # Players stored, but no team entity for the variant id.
+        self.store.ensure_entity('player', 'Cole Palmer', {'team': 'Chelsea'},
+                                 entity_id='player:palmer')
+        # Team entity stored, but no players under the club key.
+        self.store.ensure_entity('team', 'Everton', {'source': 'thesportsdb'},
+                                 entity_id='team:everton')
+        covered = sync.covered_team_keys(self.store)
+        team_ids = sync.existing_team_entity_ids(self.store)
+
+        def club(name, team_id):
+            return {'key': team_key(name), 'count': 1,
+                    'variants': [{'id': team_id, 'name': name}]}
+
+        self.assertTrue(sync.club_is_covered(
+            club('Arsenal', 'team:arsenal'), covered, team_ids))
+        self.assertFalse(sync.club_is_covered(
+            club('Chelsea', 'team:chelsea'), covered, team_ids))
+        self.assertFalse(sync.club_is_covered(
+            club('Everton', 'team:everton'), covered, team_ids))
+
+    def test_players_filed_under_variant_spelling_cover_the_club(self):
+        self.store.ensure_entity('team', 'Inter Milan',
+                                 {'source': 'thesportsdb'},
+                                 entity_id='team:inter')
+        self.store.ensure_entity('player', 'Lautaro Martínez',
+                                 {'team': 'Internazionale'},
+                                 entity_id='player:lautaro')
+        covered = sync.covered_team_keys(self.store)
+        team_ids = sync.existing_team_entity_ids(self.store)
+        club = {'key': 'inter', 'count': 152, 'variants': [
+            {'id': 'team:inter', 'name': 'Inter'},
+            {'id': 'team:internazionale', 'name': 'Internazionale'}]}
+        self.assertTrue(sync.club_is_covered(club, covered, team_ids))
+
+
+class SyncClubTests(unittest.TestCase):
+    def setUp(self):
+        self.store = CanonicalStore(
+            Path(tempfile.mkdtemp()) / 'canonical.db', backend='sqlite')
+        self.club = {'key': 'inter', 'count': 152, 'variants': [
+            {'id': 'team:inter', 'name': 'Inter'},
+            {'id': 'team:internazionale', 'name': 'Internazionale'}]}
+
+    def run_sync(self, fetch_team, fetch_squad):
+        with mock.patch.object(thesportsdb, 'fetch_team', fetch_team), \
+             mock.patch.object(thesportsdb, 'fetch_squad', fetch_squad), \
+             mock.patch.object(sync.time, 'sleep', lambda *a: None):
+            return sync.sync_club(self.store, self.club)
+
+    def test_variant_retry_resolves_and_files_under_resolved_spelling(self):
+        calls = []
+
+        def fetch_team(name):
+            calls.append(name)
+            return None if name == 'Inter' else fake_meta('Inter Milan', '108555')
+
+        result = self.run_sync(fetch_team,
+                               lambda tid: [fake_player('Lautaro Martínez', 'p1')])
+        self.assertEqual(calls, ['Inter', 'Internazionale'])
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertEqual(result['team'], 'Inter')
+        self.assertEqual(result['resolved_as'], 'Internazionale')
+        self.assertEqual(result['players'], 1)
+        # Team entity under the FIRST variant's primary id...
+        self.assertIsNotNone(self.store.get_entity('team', 'team:inter'))
+        # ...players filed under the spelling that resolved.
+        players = sync._catalogue(self.store, 'player')
+        self.assertEqual(len(players), 1)
+        self.assertEqual(players[0]['attributes']['team'], 'Internazionale')
+        self.assertIn('inter', sync.covered_team_keys(self.store))
+
+    def test_first_spelling_success_has_no_resolved_as(self):
+        result = self.run_sync(lambda name: fake_meta('Inter', '108555'),
+                               lambda tid: [])
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertNotIn('resolved_as', result)
+
+    def test_all_spellings_unresolved_is_not_found_and_stores_nothing(self):
+        result = self.run_sync(lambda name: None, lambda tid: [])
+        self.assertEqual(result['status'], 'not_found')
+        self.assertIsNone(self.store.get_entity('team', 'team:inter'))
+        self.assertEqual(sync._catalogue(self.store, 'player'), [])
+
+    def test_provider_error_aborts_club(self):
+        def fetch_team(name):
+            raise thesportsdb.TheSportsDbError('throttled')
+
+        result = self.run_sync(fetch_team, lambda tid: [])
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('throttled', result['error'])
+
+
+class FetchTeamRetryTests(unittest.TestCase):
+    """fetch_team retries search spellings (live defects, 2026-11-29).
+
+    TheSportsDB searchteams.php is spelling-sensitive in ways the
+    canonical team_key is not — verified live with curl before this
+    fix: "Paris Saint-Germain" (hyphenated) returns {"teams": null}
+    while "Paris Saint Germain" returns the real club, and "FC Porto"
+    returns ONLY the women's volleyball namesake while "Porto" returns
+    the men's soccer club. A targeted sync-metadata dispatch for both
+    clubs failed with not_found / 0 players before this fix. Every
+    retry is still identity-verified against the ORIGINAL name, so a
+    namesake can never be filed under the requested club.
+    """
+
+    PSG = {
+        # Live searchteams.php?t=Paris Saint Germain response, verified
+        # with curl 2026-11-29 (stadium/location/formed year captured).
+        'idTeam': '133714', 'idESPN': '160', 'idAPIfootball': '85',
+        'strTeam': 'Paris Saint-Germain',
+        'strTeamAlternate': 'Paris Saint-Germain Football Club, PSG, '
+                            'Paris Saint Germain, Paris St Germain, Paris SG',
+        'strTeamShort': 'PSG', 'intFormedYear': '1970', 'strSport': 'Soccer',
+        'strLeague': 'French Ligue 1', 'strCountry': 'France',
+        'strStadium': 'Parc des Princes', 'strLocation': 'Paris, France',
+    }
+    PORTO_WOMEN = {
+        'idTeam': '157133', 'strTeam': 'FC Porto Women',
+        'strTeamAlternate': '', 'strTeamShort': '', 'intFormedYear': '0',
+        'strSport': 'Volleyball', 'strLeague': '_No League Volleyball',
+        'strCountry': '', 'strStadium': '',
+    }
+    PORTO = {
+        # Live searchteams.php?t=Porto response, verified with curl
+        # 2026-11-29 (alternates/stadium/location/formed year captured).
+        'idTeam': '134114', 'strTeam': 'Porto',
+        'strTeamAlternate': 'Futebol Clube do Porto, FC Porto, Oporto',
+        'strTeamShort': 'POR', 'intFormedYear': '1893', 'strSport': 'Soccer',
+        'strLeague': 'Portuguese Primeira Liga', 'strCountry': 'Portugal',
+        'strStadium': 'Estádio do Dragão', 'strLocation': 'Porto, Portugal',
+    }
+    PSG_TALON = {
+        'idTeam': '148003', 'strTeam': 'PSG Talon', 'strTeamAlternate': '',
+        'strTeamShort': '', 'intFormedYear': '2020', 'strSport': 'ESports',
+        'strLeague': 'League of Legends Pacific Championship Series',
+        'strCountry': '', 'strStadium': '',
+    }
+
+    def run_fetch(self, by_query):
+        """Stub _fetch_json with a dict query -> payload; return (calls, fetch)."""
+        import urllib.parse
+        calls = []
+
+        def fake_fetch(url):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['t'][0]
+            calls.append(query)
+            return by_query[query]
+
+        return calls, fake_fetch
+
+    def test_psg_hyphenated_retries_space_spelling(self):
+        calls, fake = self.run_fetch({
+            'Paris Saint-Germain': {'teams': None},
+            'Paris Saint Germain': {'teams': [self.PSG]},
+        })
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('Paris Saint-Germain')
+        self.assertEqual(calls, ['Paris Saint-Germain', 'Paris Saint Germain'])
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Paris Saint-Germain')
+        self.assertEqual(meta['thesportsdb_id'], '133714')
+        self.assertEqual(meta['venue'], 'Parc des Princes')
+        self.assertEqual(meta['venue_location'], 'Paris, France')
+
+    def test_fc_porto_retries_bare_name_and_rejects_women_namesake(self):
+        calls, fake = self.run_fetch({
+            'FC Porto': {'teams': [self.PORTO_WOMEN]},
+            'Porto': {'teams': [self.PORTO]},
+        })
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('FC Porto')
+        self.assertEqual(calls, ['FC Porto', 'Porto'])
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['name'], 'Porto')
+        self.assertEqual(meta['thesportsdb_id'], '134114')
+        self.assertEqual(meta['venue'], 'Estádio do Dragão')
+        self.assertEqual(meta['venue_location'], 'Porto, Portugal')
+
+    def test_retry_never_accepts_namesake(self):
+        # "PSG" returns only the eSports namesake; no retry spelling
+        # exists for it, and the namesake must never be filed as PSG.
+        calls, fake = self.run_fetch({'PSG': {'teams': [self.PSG_TALON]}})
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            self.assertIsNone(thesportsdb.fetch_team('PSG'))
+        self.assertEqual(calls, ['PSG'])
+
+    def test_first_spelling_hit_makes_one_call(self):
+        calls, fake = self.run_fetch(
+            {'Real Madrid': {'teams': [REAL_MADRID]}})
+        with mock.patch.object(thesportsdb, '_fetch_json', fake):
+            meta = thesportsdb.fetch_team('Real Madrid')
+        self.assertEqual(calls, ['Real Madrid'])
+        self.assertEqual(meta['thesportsdb_id'], '108559')
+
+    def test_search_spellings_variants(self):
+        self.assertEqual(
+            thesportsdb.search_spellings('Paris Saint-Germain'),
+            ['Paris Saint-Germain', 'Paris Saint Germain'])
+        self.assertEqual(
+            thesportsdb.search_spellings('FC Porto'), ['FC Porto', 'Porto'])
+        self.assertEqual(thesportsdb.search_spellings('Inter'), ['Inter'])
+        self.assertEqual(
+            thesportsdb.search_spellings('Real Madrid CF'),
+            ['Real Madrid CF', 'Real Madrid'])
+
+
+if __name__ == '__main__':
+    unittest.main()

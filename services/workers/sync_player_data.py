@@ -46,9 +46,14 @@ def main():
     covered = {str(r['payload'].get('fixture_id') or '')
                for r in store.source_records('espn', 'lineup')}
     with server.connect() as c:
+        # Parameterized LIKE: a literal 'espn-%' inside the SQL string
+        # crashes psycopg on Postgres ("only '%s', '%b', '%t' are allowed
+        # as placeholders, got '%'") — the bare % is parsed as a
+        # placeholder. SQLite tolerates it, so this only ever failed in
+        # the Actions persistent-store step (run 46233423083).
         rows = [dict(r) for r in c.execute(
-            "SELECT id,payload FROM matches WHERE id LIKE 'espn-%' AND status IN ('FT','AET','PEN')"
-            ' ORDER BY kickoff')]
+            "SELECT id,payload FROM matches WHERE id LIKE ? AND status IN ('FT','AET','PEN')"
+            ' ORDER BY kickoff', ('espn-%',))]
     pending = []
     for row in rows:
         if row['id'] in covered:

@@ -69,6 +69,52 @@ STREAM_BUS=EventBus(require_redis=REQUIRE_DISTRIBUTED_EVENTS)
 TOKENS=SessionStore("kooora:admin:sessions:", require_redis=REQUIRE_SHARED_SESSIONS)
 USER_TOKENS=SessionStore("kooora:user:sessions:", require_redis=REQUIRE_SHARED_SESSIONS); FAILURES={}; USER_FAILURES={}; USER_REGISTRATIONS={}; COMMUNITY_RATE={}; PROVIDER_CACHE={'at':0,'items':None,'error':None}; CACHE_TTL=env_config.integer('PROVIDER_CACHE_SECONDS',30,minimum=0)
 ESPN_CACHE={'at':0,'items':None,'error':None}
+# Match-logo enrichment: many stored records (e.g. football-json history)
+# carry no home_logo/away_logo at all, while the canonical store holds a
+# badge for its clubs (TheSportsDB). Fill ONLY the missing fields from
+# that badge map (keyed by canonical team_key, aliases included); items
+# are shallow-copied before any change so provider caches are never
+# mutated. The map rebuilds at most once an hour, and any store failure
+# leaves the items untouched.
+_BADGE_MAP={'at':0.0,'map':{}}
+_BADGE_KEY_MEMO={}
+def _badge_key(name):
+ key=_BADGE_KEY_MEMO.get(name)
+ if key is None:
+  from services.api.providers.identity import team_key
+  key=team_key(name);_BADGE_KEY_MEMO[name]=key
+ return key
+def _team_badge_map():
+ now=time.time()
+ if _BADGE_MAP['map'] and now-_BADGE_MAP['at']<3600:return _BADGE_MAP['map']
+ try:
+  store=CanonicalStore(CANONICAL_DB);badges={};offset=0
+  while True:
+   page,total=store.search_entities('team','',limit=100,offset=offset)
+   for item in page:
+    attrs=item.get('attributes') or {};badge=attrs.get('badge') or attrs.get('logo')
+    if not badge:continue
+    for name in [item.get('display_name')]+list(attrs.get('aliases') or []):
+     if name:badges.setdefault(_badge_key(name),badge)
+   offset+=len(page)
+   if not page or offset>=total:break
+  if badges:_BADGE_MAP.update(at=now,map=badges)
+  return badges
+ except Exception:
+  return _BADGE_MAP['map']
+def _enrich_match_logos(items):
+ if not any(isinstance(m,dict) and (not m.get('home_logo') or not m.get('away_logo')) for m in items):return items
+ badges=_team_badge_map()
+ if not badges:return items
+ out=[]
+ for m in items:
+  if isinstance(m,dict) and (not m.get('home_logo') or not m.get('away_logo')):
+   home_logo=m.get('home_logo') or badges.get(_badge_key(m.get('home')))
+   away_logo=m.get('away_logo') or badges.get(_badge_key(m.get('away')))
+   if home_logo!=m.get('home_logo') or away_logo!=m.get('away_logo'):
+    m=dict(m);m['home_logo']=home_logo;m['away_logo']=away_logo
+  out.append(m)
+ return out
 SEO_CONTEXT_CACHE={'at':0,'data':None}
 ESPN_DAYS_BACK=env_config.integer('ESPN_DAYS_BACK',3,minimum=0); ESPN_DAYS_FORWARD=env_config.integer('ESPN_DAYS_FORWARD',7,minimum=0)
 
@@ -946,6 +992,7 @@ class Handler(SimpleHTTPRequestHandler):
    try:page=max(1,int(q.get('page',['1'])[0]));limit=min(250,max(1,int(q.get('limit',['50'])[0])))
    except (TypeError,ValueError):return self.send_json({'error':'page and limit must be integers'},400)
    total=len(items);start=(page-1)*limit;items=items[start:start+limit]
+   items=_enrich_match_logos(items)
    stale=any(tag in source for tag in ('stale','stored-boot','fallback'))
    return self.send_json({'items':items,'source':source,'updated_at':int(time.time()),'stale':stale,'pagination':{'page':page,'limit':limit,'total':total,'pages':(total+limit-1)//limit}})
   if p.path=='/api/calendar':
@@ -2300,7 +2347,7 @@ class Handler(SimpleHTTPRequestHandler):
     self.send_response(200);self.send_header('Content-Type','text/event-stream; charset=utf-8');self.send_header('Cache-Control','no-cache, no-transform');self.send_header('Connection','keep-alive');self.send_header('X-Accel-Buffering','no');self.end_headers()
     last=''
     for _ in range(240):
-     items,source=self.matches()
+     items,source=self.matches();items=_enrich_match_logos(items)
      with STREAM_CONDITION: revision=STREAM_REVISION
      payload=json.dumps({'items':items,'source':source,'revision':revision},ensure_ascii=False);digest=hashlib.sha1(payload.encode()).hexdigest()
      if digest!=last:
