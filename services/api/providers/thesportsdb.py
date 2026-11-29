@@ -106,7 +106,13 @@ def parse_team(payload: Any, requested_name: str | None = None) -> dict | None:
         'aliases': aliases,
         'badge': team.get('strBadge'), 'logo': team.get('strBadge'),
         'venue': team.get('strStadium'),
-        'venue_location': team.get('strStadiumLocation'),
+        # The live API no longer returns strStadiumLocation (absent in
+        # current searchteams responses; the stored fixture carries it
+        # as null) — the location now arrives as strLocation
+        # (e.g. "Holloway, London, England" for Arsenal). Reading only
+        # the retired key stored venue_location=null for every club
+        # (live Neon 2026-11-29: 0 of 160 team entities had one).
+        'venue_location': team.get('strStadiumLocation') or team.get('strLocation'),
         'formed_year': _int(team.get('intFormedYear')),
         'league': team.get('strLeague'), 'country': team.get('strCountry'),
         'thesportsdb_id': str(team.get('idTeam')) if team.get('idTeam') else None,

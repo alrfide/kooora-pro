@@ -80,6 +80,31 @@ class ParseTeamIdentityTests(unittest.TestCase):
         self.assertEqual(meta['name'], 'Intercity')
         self.assertEqual(thesportsdb.parse_team({'teams': []}), None)
 
+    def test_venue_location_reads_current_str_location_key(self):
+        # Regression (live 2026-11-29): current searchteams responses
+        # carry the stadium location ONLY as strLocation — there is no
+        # strStadiumLocation key at all — and parse_team read only the
+        # retired key, so every stored club had venue_location=null
+        # (Neon: 0 of 160 team entities) while venue itself was fine
+        # (151 of 160). Payload shape below mirrors the live Arsenal
+        # response.
+        team = dict(REAL_MADRID)
+        team['strLocation'] = 'Madrid'
+        meta = thesportsdb.parse_team({'teams': [team]}, 'Real Madrid')
+        self.assertEqual(meta['venue'], 'Estadio Santiago Bernabéu')
+        self.assertEqual(meta['venue_location'], 'Madrid')
+
+    def test_venue_location_legacy_key_still_wins_when_present(self):
+        team = dict(REAL_MADRID)
+        team['strStadiumLocation'] = 'Chamartín, Madrid'
+        team['strLocation'] = 'Madrid'
+        meta = thesportsdb.parse_team({'teams': [team]}, 'Real Madrid')
+        self.assertEqual(meta['venue_location'], 'Chamartín, Madrid')
+
+    def test_venue_location_missing_everywhere_stays_none(self):
+        meta = thesportsdb.parse_team({'teams': [REAL_MADRID]}, 'Real Madrid')
+        self.assertIsNone(meta['venue_location'])
+
 
 def fake_meta(name, tsdb_id='999'):
     return {'name': name, 'short_name': None, 'aliases': [], 'badge': None,
