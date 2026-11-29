@@ -44,7 +44,12 @@ class SearchOverlayIntegrationTests(unittest.TestCase):
         server.PRIMARY_STORE = cls.store
         server.CANONICAL_DB = Path(canonical)
         from services.api.persistence import CanonicalStore
-        CanonicalStore(canonical)
+        _canon = CanonicalStore(canonical)
+        # Canonical rows the overlay's team/player/league results come from.
+        _canon.ensure_entity("team", "Arsenal", {"country": "England"}, entity_id="team:arsenal")
+        _canon.ensure_entity("player", "Abdallah Sima", {"country": "Senegal"},
+                             entity_id="player:thesportsdb:34177787")
+        _canon.ensure_entity("league", "Premier League", {"country": "England"}, entity_id="league:eng.1")
         server.APP_CACHE._local.clear()
         server.RESPONSE_CACHE.invalidate_all()
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -92,6 +97,32 @@ class SearchOverlayIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data["items"], [])
+
+    def test_search_api_returns_canonical_team(self):
+        # Regression (daily audit 2026-11-29): /api/search returned zero
+        # canonical results live -- GlobalDataHub is a do_GET local (later
+        # branches import it in-function), so the search branch raised
+        # UnboundLocalError, swallowed by its except, while matches worked.
+        status, body, _ = self.get("/api/search?q=Arsenal&type=team&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(any(item.get("type") == "team" and item.get("id") == "team:arsenal"
+                            and item.get("name") == "Arsenal" and item.get("country") == "England"
+                            for item in data["items"]), body)
+
+    def test_search_api_returns_canonical_player(self):
+        status, body, _ = self.get("/api/search?q=Sima&type=player&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(any(item.get("type") == "player" and item.get("name") == "Abdallah Sima"
+                            for item in data["items"]), body)
+
+    def test_search_api_all_mixes_match_and_canonical(self):
+        status, body, _ = self.get("/api/search?q=Sima&type=all&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        types = {item.get("type") for item in data["items"]}
+        self.assertIn("player", types, body)
 
     def test_search_api_validation(self):
         status, body, _ = self.get("/api/search?q=a")

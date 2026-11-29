@@ -1012,10 +1012,17 @@ class Handler(SimpleHTTPRequestHandler):
       results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
    if kind in {'all','player','team','league'}:
     try:
+     # NOTE (daily audit 2026-11-29): GlobalDataHub is ALSO imported inside
+     # do_GET by later branches, which makes the name a do_GET local --
+     # without this in-branch import the reference below raises
+     # UnboundLocalError, the except swallows it, and every team/player/
+     # league result silently vanishes (matches kept working, which hid it).
+     from services.api.global_hub import GlobalDataHub
      hub=GlobalDataHub(CANONICAL_DB)
      for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
       found=hub.search(entity_kind,term,limit=limit).get('items',[])
-      results.extend({'type':entity_kind,'id':x.get('id'),'name':x.get('display_name'),'country':x.get('country')} for x in found)
+      results.extend({'type':entity_kind,'id':x.get('id'),'name':x.get('display_name'),
+                      'country':(x.get('attributes') or {}).get('country','')} for x in found)
     except Exception as exc:
      print('Canonical search unavailable:',type(exc).__name__)
    results.sort(key=lambda x:(x.get('type',''),str(x.get('name') or x.get('home') or ''),str(x.get('id') or '')))
