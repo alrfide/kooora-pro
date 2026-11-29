@@ -8,27 +8,116 @@
       "state": "homeData",
       "bundle": "views/home.js"
     },
-    "matches": {"root": "#matches", "renderer": "renderFeed", "state": "feedData", "bundle": "app.js"},
-    "leagues": {"root": "#leagues", "renderer": "renderLeagueList", "state": "feedData", "bundle": "app.js"},
-    "league": {"root": "#league", "renderer": "openLeagueView", "state": "leagueViewData", "bundle": "views/league.js"},
-    "directory": {"root": "#directory", "renderer": "searchDirectory", "state": "catalogData", "bundle": "app.js"},
-    "scouting": {"root": "#scouting", "renderer": "searchScoutPlayers", "state": "scoutingData", "bundle": "app.js"},
-    "predictions": {"root": "#predictions", "renderer": "event:#prediction-run", "state": null, "bundle": "app.js"},
-    "calendar": {"root": "#calendar", "renderer": "renderCalendar", "state": "lastCalendarData", "bundle": "app.js"},
-    "news": {"root": "#news", "renderer": "renderNews", "state": "lastNewsData", "bundle": "views/news.js"},
-    "transfers": {"root": "#transfers", "renderer": "loadTransfersView", "state": "transfersData", "bundle": "views/transfers.js"},
-    "club-hub": {"root": "#club-hub", "renderer": "openTeamHub", "state": "clubHubData", "bundle": "views/team.js"},
-    "community": {"root": "#community", "renderer": "communityLoadPosts", "state": "communityData", "bundle": "app.js"},
-    "fan": {"root": "#fan", "renderer": "loadFanWorkspace", "state": "fanData", "bundle": "views/account.js"},
-    "about": {"root": "#about", "renderer": "static", "state": null, "bundle": "index.html"}
+    "matches": {
+      "root": "#matches",
+      "renderer": "renderFeed",
+      "state": "feedData",
+      "bundle": "app.js"
+    },
+    "leagues": {
+      "root": "#leagues",
+      "renderer": "renderLeagueList",
+      "state": "feedData",
+      "bundle": "app.js"
+    },
+    "league": {
+      "root": "#league",
+      "renderer": "openLeagueView",
+      "state": "leagueViewData",
+      "bundle": "views/league.js"
+    },
+    "directory": {
+      "root": "#directory",
+      "renderer": "loadDirectoryView",
+      "state": "catalogData",
+      "bundle": "views/directory.js"
+    },
+    "scouting": {
+      "root": "#scouting",
+      "renderer": "searchScoutPlayers",
+      "state": "scoutingData",
+      "bundle": "app.js"
+    },
+    "predictions": {
+      "root": "#predictions",
+      "renderer": "event:#prediction-run",
+      "state": null,
+      "bundle": "app.js"
+    },
+    "calendar": {
+      "root": "#calendar",
+      "renderer": "renderCalendar",
+      "state": "lastCalendarData",
+      "bundle": "app.js"
+    },
+    "news": {
+      "root": "#news",
+      "renderer": "renderNews",
+      "state": "lastNewsData",
+      "bundle": "views/news.js"
+    },
+    "transfers": {
+      "root": "#transfers",
+      "renderer": "loadTransfersView",
+      "state": "transfersData",
+      "bundle": "views/transfers.js"
+    },
+    "club-hub": {
+      "root": "#club-hub",
+      "renderer": "openTeamHub",
+      "state": "clubHubData",
+      "bundle": "views/team.js"
+    },
+    "community": {
+      "root": "#community",
+      "renderer": "communityLoadPosts",
+      "state": "communityData",
+      "bundle": "app.js"
+    },
+    "fan": {
+      "root": "#fan",
+      "renderer": "loadFanWorkspace",
+      "state": "fanData",
+      "bundle": "views/account.js"
+    },
+    "about": {
+      "root": "#about",
+      "renderer": "static",
+      "state": null,
+      "bundle": "index.html"
+    }
   },
   "overlays": {
-    "match-detail": {"root": "#match-detail", "renderer": "KoooraMatch.open", "bundle": "views/match.js"},
-    "player-profile": {"root": "#profile-detail", "renderer": "KoooraPlayer.open", "bundle": "views/player.js"},
-    "app-settings": {"root": "#app-settings", "renderer": "event:#app-settings-toggle", "bundle": "app.js"}
+    "global-search": {
+      "root": "#global-search",
+      "renderer": "openSearch",
+      "bundle": "views/search.js",
+      "state": "searchState"
+    },
+    "match-detail": {
+      "root": "#match-detail",
+      "renderer": "KoooraMatch.open",
+      "bundle": "views/match.js"
+    },
+    "player-profile": {
+      "root": "#profile-detail",
+      "renderer": "KoooraPlayer.open",
+      "bundle": "views/player.js"
+    },
+    "app-settings": {
+      "root": "#app-settings",
+      "renderer": "event:#app-settings-toggle",
+      "bundle": "app.js"
+    }
   },
   "admin": {
-    "dashboard": {"root": "body", "bundle": "admin.js"},
-    "moderation": {"root": "#reports", "bundle": "admin.js"}
+    "dashboard": {
+      "root": "body",
+      "bundle": "admin.js"
+    },
+    "moderation": {
+      "root": "#reports",
+      "bundle": "admin.js"
+    }
   }
 }

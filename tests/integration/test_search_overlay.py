@@ -1,0 +1,102 @@
+"""Integration: global search overlay API + static assets."""
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TMP = Path(tempfile.gettempdir())
+os.environ.setdefault("DATABASE_PATH", str(TMP / "kooora-search-overlay.db"))
+os.environ.setdefault("CANONICAL_DATABASE_PATH", str(TMP / "kooora-search-overlay-canonical.db"))
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "services" / "api"))
+
+import server  # noqa: E402
+from services.api import db as primary_db  # noqa: E402
+
+REAL_FIXTURE = {
+    "id": "espn-search-1", "league": "Premier League", "country": "England",
+    "home": "Arsenal", "away": "Chelsea", "home_score": 2, "away_score": 1,
+    "status": "FT", "minute": 90, "kickoff": "2026-11-27T20:00:00Z",
+    "source": "espn", "demo": False, "events": [],
+}
+
+
+class SearchOverlayIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._store = server.PRIMARY_STORE
+        cls._canonical = server.CANONICAL_DB
+        cls._folder = tempfile.TemporaryDirectory()
+        database = str(Path(cls._folder.name) / "search.db")
+        canonical = str(Path(cls._folder.name) / "canonical.db")
+        cls.store = primary_db.PrimaryStore(database)
+        with cls.store.connect() as connection:
+            connection.executescript(cls.store.schema_sql())
+            server.save_match(connection, REAL_FIXTURE, "espn")
+        server.PRIMARY_STORE = cls.store
+        server.CANONICAL_DB = Path(canonical)
+        from services.api.persistence import CanonicalStore
+        CanonicalStore(canonical)
+        server.APP_CACHE._local.clear()
+        server.RESPONSE_CACHE.invalidate_all()
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        server.PRIMARY_STORE = cls._store
+        server.CANONICAL_DB = cls._canonical
+        server.APP_CACHE._local.clear()
+        server.RESPONSE_CACHE.invalidate_all()
+        cls._folder.cleanup()
+
+    def get(self, path):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}")
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, response.read().decode("utf-8"), dict(response.headers)
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8"), dict(exc.headers)
+
+    def test_search_js_served(self):
+        status, body, _ = self.get("/views/search.js")
+        self.assertEqual(status, 200)
+        self.assertIn("KoooraSearch", body)
+
+    def test_search_css_served(self):
+        status, body, _ = self.get("/views/search.css")
+        self.assertEqual(status, 200)
+        self.assertIn(".search-overlay", body)
+
+    def test_search_api_returns_match(self):
+        status, body, _ = self.get("/api/search?q=Arsenal&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data["query"], "Arsenal")
+        self.assertTrue(any(item.get("type") == "match" and item.get("home") == "Arsenal"
+                            for item in data["items"]))
+
+    def test_search_api_empty_result(self):
+        status, body, _ = self.get("/api/search?q=zzzznotfound&limit=10")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data["items"], [])
+
+    def test_search_api_validation(self):
+        status, body, _ = self.get("/api/search?q=a")
+        self.assertEqual(status, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -78,11 +78,19 @@ function teamName(name){if(currentLang==='ar'&&teamsAr&&name&&teamsAr[name])retu
 function leagueName(m){const key=m?leagueKeyOf(m):null;const e=key&&LEAGUE_NAMES[key];if(e)return currentLang==='ar'?(e.ar||e.en):e.en;return (m&&m.league)||'';}
 function countryName(m){if(currentLang==='ar'&&m&&m.country)return COUNTRY_AR[m.country]||m.country;return (m&&m.country)||'';}
 function ensureTeamsAr(){if(currentLang!=='ar'||teamsAr||teamsArPending)return;teamsArPending=fetch('/teams-ar.json').then(r=>r.ok?r.json():null).then(d=>{if(d&&typeof d==='object'){teamsAr=d;if(feedData){renderFeed();renderHome();}}}).catch(()=>{});}
-function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();if(window.KoooraMatch)window.KoooraMatch.refresh();if(window.KoooraLeague)window.KoooraLeague.refresh();if(window.KoooraTeam)window.KoooraTeam.refresh();if(window.KoooraPlayer)window.KoooraPlayer.refresh();if(window.KoooraTransfers)window.KoooraTransfers.refresh();if(window.KoooraStats)window.KoooraStats.refresh();if(window.KoooraAccount)window.KoooraAccount.refresh();}
+function rerenderDynamic(){if(feedData)renderFeed();if(lastCalendarData)renderCalendar(lastCalendarData);if(lastNewsData)renderNews(lastNewsData);renderHome();if(window.KoooraMatch)window.KoooraMatch.refresh();if(window.KoooraLeague)window.KoooraLeague.refresh();if(window.KoooraTeam)window.KoooraTeam.refresh();if(window.KoooraPlayer)window.KoooraPlayer.refresh();if(window.KoooraTransfers)window.KoooraTransfers.refresh();if(window.KoooraStats)window.KoooraStats.refresh();if(window.KoooraAccount)window.KoooraAccount.refresh();if(window.KoooraSearch)window.KoooraSearch.refresh();}
 
 const select=document.querySelector('#language');langs.forEach(l=>{let o=document.createElement('option');o.value=l;o.textContent=names[l];select.append(o)});
 function setLang(l){if(!langs.includes(l))l='en';currentLang=l;localStorage.setItem('kooora-lang',l);select.value=l;document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';const d=dict[l]||dict.en;document.querySelectorAll('[data-i]').forEach(e=>{const v=d[e.dataset.i]??dict.en[e.dataset.i];if(v!=null)e.innerHTML=v;});ensureTeamsAr();rerenderDynamic();}
 const saved=localStorage.getItem('kooora-lang');const detected=navigator.languages?.map(x=>x.toLowerCase()).find(x=>langs.some(l=>x===l.toLowerCase()||x.startsWith(l.toLowerCase()+'-')));setLang(saved||detected||'en');select.addEventListener('change',()=>setLang(select.value));
+/* Overhaul Stage 3: global search. The overlay module and its stylesheet load
+   only on first open, so boot adds no request. */
+Object.assign(dict.en,{searchOpen:'🔍 Search'});Object.assign(dict.ar,{searchOpen:'🔍 بحث'});
+(()=>{const cta=document.querySelector('.hero .cta');if(!cta)return;const button=document.createElement('button');button.type='button';button.className='cta cta-ghost';button.dataset.i='searchOpen';button.dataset.searchOpen='';button.textContent=t('searchOpen');cta.after(button);})();
+let searchModuleState=0;
+function openSearch(){const view=window.KoooraSearch;if(view){view.open();return;}if(searchModuleState)return;searchModuleState=1;const script=document.createElement('script');script.src='/views/search.js';script.onload=()=>{searchModuleState=2;if(window.KoooraSearch)window.KoooraSearch.open();};script.onerror=()=>{searchModuleState=0;const target=document.querySelector('#directory');if(target)target.scrollIntoView({behavior:'smooth',block:'start'});};document.head.appendChild(script);}
+document.addEventListener('click',event=>{if(event.target.closest('[data-search-open]')){event.preventDefault();openSearch();}});
+document.addEventListener('keydown',event=>{const active=document.activeElement,tag=active&&active.tagName,typing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||!!(active&&active.isContentEditable);if(((event.ctrlKey||event.metaKey)&&String(event.key||'').toLowerCase()==='k')||(event.key==='/'&&!typing&&!event.ctrlKey&&!event.metaKey&&!event.altKey)){event.preventDefault();openSearch();}});
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function label(s){const key=STATUS_LABEL_KEY[String(s||'').toUpperCase()];return key?t(key):(s||'');}
 function statusClass(m){const s=String(m.status||'').toLowerCase().replace(/[^a-z0-9]+/g,'-');const live=['1h','2h','ht','et','live'].includes(s)?' is-live':'';return 'st-'+s+live+(m.demo?' is-demo':'');}
@@ -279,13 +287,19 @@ document.querySelector('#enable-browser-notifications').addEventListener('click'
 let lastFanNotificationPoll=0;
 setInterval(()=>{const interval=localStorage.getItem('kooora-data-saver')==='1'?120000:30000;const now=Date.now();if(now-lastFanNotificationPoll>=interval){lastFanNotificationPoll=now;pollFanNotifications();}},10000);
 
-const directoryResults=document.querySelector('#directory-results');
-async function searchDirectory(){if(!directoryResults)return;directoryResults.textContent='Loading catalogue…';const type=document.querySelector('#directory-type').value,query=document.querySelector('#directory-query').value.trim();try{const response=await fetch(`/api/catalog/${type}?q=${encodeURIComponent(query)}&limit=50`);const data=await response.json();if(!response.ok)throw Error(data.error||'Catalogue request failed');directoryResults.innerHTML=data.items.length?data.items.map(item=>`<button class="directory-card" type="button" data-profile-type="${type}" data-profile-id="${esc(item.id)}"><strong>${esc(type==='teams'?teamName(item.name):type==='leagues'?leagueName({league:item.name}):item.name)}</strong><small>${esc(item.country||item.kind||'Stored catalogue')}</small></button>`).join(''):'No matching imported catalogue records.';}catch(error){directoryResults.textContent=error.message;}}
-document.querySelector('#directory-search')?.addEventListener('click',searchDirectory);
-document.querySelector('#directory-query')?.addEventListener('keydown',event=>{if(event.key==='Enter')searchDirectory();});
-document.querySelector('#directory-type')?.addEventListener('change',searchDirectory);
-directoryResults?.addEventListener('click',async event=>{const card=event.target.closest('[data-profile-id]');if(!card)return;const target=document.querySelector('#profile-detail');target.hidden=false;target.textContent='Loading profile…';try{const response=await fetch(`/api/catalog/${card.dataset.profileType}/${encodeURIComponent(card.dataset.profileId)}`);const data=await response.json();if(!response.ok)throw Error(data.error||'Profile unavailable');const item=data.item;const matches=item.matches||[];target.innerHTML=`<div class="profile-head"><div><div class="eyebrow">${esc(item.entity_type||card.dataset.profileType.slice(0,-1))} PROFILE</div><h3>${esc(card.dataset.profileType==='teams'?teamName(item.name):card.dataset.profileType==='leagues'?leagueName({league:item.name}):item.name)}</h3><small>${esc(item.data_status||'stored')} · ${item.sources?.length||0} source records</small></div><button type="button" id="profile-close">Close</button></div>${item.recorded_goals!==undefined?`<p>Recorded goals: <strong>${esc(item.recorded_goals)}</strong></p><small>${esc(item.statistics_note)}</small>`:''}${item.sources?.length?`<p>Sources: ${item.sources.map(x=>esc(x.source)).join(', ')}</p>`:'<p>No linked source provenance is recorded for this profile.</p>'}${matches.length?`<h4>Stored matches</h4><div class="profile-matches">${matches.map(m=>`<div>${esc(teamName(m.home))} <b>${m.home_score??'–'} : ${m.away_score??'–'}</b> ${esc(teamName(m.away))} <small>${esc(label(m.status))}</small></div>`).join('')}</div>`:''}`;}catch(error){target.textContent=error.message;}});
-document.querySelector('#profile-detail')?.addEventListener('click',event=>{if(event.target.id==='profile-close')event.currentTarget.hidden=true;});
+let directoryModuleState=0;const directoryQueue=[];
+function withDirectory(callback,failed){
+ if(window.KoooraDirectory){callback(window.KoooraDirectory);return;}
+ directoryQueue.push({callback,failed});
+ if(directoryModuleState)return;
+ directoryModuleState=1;
+ const script=document.createElement('script');script.src='/views/directory.js';
+ script.onload=()=>{directoryModuleState=2;const view=window.KoooraDirectory;const queue=directoryQueue.splice(0);queue.forEach(entry=>{if(view)entry.callback(view);else if(entry.failed)entry.failed();});};
+ script.onerror=()=>{directoryModuleState=0;const queue=directoryQueue.splice(0);queue.forEach(entry=>{if(entry.failed)entry.failed();});};
+ document.head.appendChild(script);
+}
+function loadDirectoryView(){withDirectory(view=>view.mount(),()=>{const el=document.querySelector('#directory-results');if(el)el.innerHTML=errorStateHtml('');});}
+function openCatalogProfile(type,id){const box=document.querySelector('#profile-detail');if(!box)return;box.hidden=false;box.innerHTML=linesSkeletonHtml(1);box.scrollIntoView({behavior:'smooth',block:'nearest'});withDirectory(view=>view.open(type,id),()=>{box.innerHTML=errorStateHtml('');});}
 async function loadMatchAnalytics(id){const box=document.querySelector('#match-analytics');if(!box)return;try{const r=await fetch('/api/analytics/match?match='+encodeURIComponent(id));if(!r.ok){box.hidden=true;box.innerHTML='';return;}const d=await r.json();box.innerHTML=`<div class="match-detail-head"><div><div class="eyebrow">${t('analyticsTitle')}</div><h3>${esc(teamName(d.home))} vs ${esc(teamName(d.away))}</h3></div><button type="button" id="analytics-close">${t('close')}</button></div>${d.xg&&d.xg.home&&d.xg.away?`<p><b>${esc(teamName(d.home))}</b> ${t('estXg')} <b>${esc(d.xg.home.estimate)}</b> (${t('scoredWord')} ${esc(d.xg.home.goals??'–')}) · <b>${esc(teamName(d.away))}</b> ${t('estXg')} <b>${esc(d.xg.away.estimate)}</b> (${t('scoredWord')} ${esc(d.xg.away.goals??'–')})<br><small>${esc(d.xg.label)} · ${t('modelWord')} ${esc(d.xg.model)} · ${t('backtestWord')} ${esc(d.xg.fit?.mae)} on ${esc(d.xg.fit?.team_matches)} ${t('teamMatchesWord')} — docs/XG_MODEL.md</small></p>`:''}${(d.comparison||[]).map(row=>{const t=(row.home||0)+(row.away||0)||1;return `<div class="cmp-row"><div class="cmp-bar home"><span style="width:${Math.round((row.home||0)/t*100)}%"></span></div><div class="cmp-label"><b>${esc(row.home??'–')}</b> ${esc(row.label)} <b>${esc(row.away??'–')}</b></div><div class="cmp-bar away"><span style="width:${Math.round((row.away||0)/t*100)}%"></span></div></div>`;}).join('')}${(d.timeline||[]).length?`<div class="tl-wrap"><div class="tl-strip">${d.timeline.map(e=>{const cls=e.type==='goal'||e.type==='penalty_goal'?'tl-goal':e.type==='yellow_card'?'tl-yellow':e.type==='red_card'?'tl-red':e.type==='substitution'?'tl-sub':'tl-other';const left=e.minute==null?1:Math.min(98,Math.max(1,e.minute/90*100));return `<span class="tl-dot ${cls}" style="left:${left}%" title="${esc(e.minute??'–')}′ ${esc(e.type)} — ${esc(e.player||'')} (${esc(e.team||'')})"></span>`;}).join('')}</div><small>${t('timelineNote')} ${esc(d.unavailable?.shot_map||'')} ${esc(d.unavailable?.momentum||'')}</small></div>`:''}`;box.hidden=false;document.querySelector('#analytics-close')?.addEventListener('click',()=>{box.hidden=true;box.innerHTML='';});try{const br=await fetch('/api/broadcast/match?match='+encodeURIComponent(id)+'&region=MENA');if(br.ok){const bd=await br.json();if(bd.channels?.length||bd.commentator){const line=document.createElement('p');line.innerHTML=`<small>${t('broadcastGuide')} (${esc(bd.region)}): <b>${esc((bd.channels||[]).join(', ')||'—')}</b>${bd.commentator?` · ${t('commentatorWord')}: <b>${esc(bd.commentator)}</b>`:''} · ${esc(bd.guide?.note||'')}</small>`;box.appendChild(line);}}}catch(error){/* guide is additive */}}catch(error){box.hidden=true;}}
 document.addEventListener('click',event=>{if(event.target&&event.target.id==='match-detail-close'){const b=document.querySelector('#match-analytics');if(b){b.hidden=true;b.innerHTML='';}}});
 
@@ -310,7 +324,7 @@ function lazySection(el,fn){if(!el||!('IntersectionObserver' in window)){fn();re
 let directoryRequested=false;
 function loadDirectorySection(){
  if(directoryRequested)return;directoryRequested=true;
- searchDirectory();loadPublicStats();loadStatsExtras();
+ loadDirectoryView();loadPublicStats();loadStatsExtras();
 }
 lazySection(document.querySelector('#directory'),loadDirectorySection);
 
@@ -666,6 +680,7 @@ document.querySelector('#community-rating-form').addEventListener('submit',async
   script.onerror=()=>{teamModuleRequested=false;hubContent.innerHTML=errorStateHtml(t('hubError'),'hub');};
   document.head.appendChild(script);
  }
+ window.KoooraTeamOpen=openTeamHub;
  document.addEventListener('click',event=>{
   const link=event.target.closest('[data-team-hub]');
   if(!link)return;
