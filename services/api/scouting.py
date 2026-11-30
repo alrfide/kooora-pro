@@ -157,13 +157,21 @@ class ScoutingEngine:
         players = [{"id": row["id"], "display_name": row["display_name"],
                     "attributes": json.loads(row["attributes_json"])} for row in player_rows]
         profiles = [player_profile(p, records_by_player.get(p["id"], [])) for p in players]
-        if not profiles:
-            # Phase 5 fallback: where the canonical import pipeline has
-            # not run, derive profiles from the persisted lineups and
-            # named events already in this store (honest fields only —
+        if not profiles or not any(p["sample_records"] for p in profiles):
+            # Phase 5 fallback, extended (audit cycle 30): the only
+            # statistics writer (player_data.persist_summary) stores
+            # TEAM-level statistics with no player_id, so no writer ever
+            # links a statistic to a canonical player id — the canonical
+            # path yields 0 apps / 0 goals for every player even when the
+            # canonical catalogue is populated. When no canonical profile
+            # carries a linked statistic, derive from the persisted
+            # lineups and named events instead (honest fields only —
             # minutes/per-90 stay None; see services.api.derived_players).
+            # One linked statistic keeps the canonical path.
             from services.api.derived_players import derived_player_profiles
-            return derived_player_profiles(self.store)
+            derived = derived_player_profiles(self.store)
+            if derived:
+                return derived
         return profiles
 
     def roster(self, team_id):

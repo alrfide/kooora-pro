@@ -1185,15 +1185,23 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/scouting/players':
    from services.api.scouting import ScoutingEngine
    try:
-    engine=ScoutingEngine(CANONICAL_DB); items=engine.profiles()
     position=q.get('position',[''])[0].strip().casefold()
     search=q.get('q',[''])[0].strip().casefold()
+    limit=max(1,min(100,int(q.get('limit',['50'])[0])))
+    # Neon quota guard (audit cycle 30): profiles() scans the whole
+    # store per call (canonical catalogue + derived lineups/events);
+    # cache the filtered payload like the other intelligence boards.
+    _sck=f"int:scouting-players:{position}:{search}:{limit}"
+    _sch=APP_CACHE.get(_sck)
+    if isinstance(_sch,dict):return self.send_json(_sch)
+    engine=ScoutingEngine(CANONICAL_DB); items=engine.profiles()
     if position:items=[x for x in items if x['position_group']==position]
     if search:items=[x for x in items if search in x['player'].casefold()]
-    limit=max(1,min(100,int(q.get('limit',['50'])[0])))
     source=('derived-from-stored-lineups-and-events' if items and items[0].get('identity')=='derived-from-stored-lineups'
             else 'canonical-player-attributes-and-linked-statistics')
-    return self.send_json({'items':items[:limit],'count':len(items),'source':source})
+    result={'items':items[:limit],'count':len(items),'source':source}
+    APP_CACHE.set(_sck,result,INTELLIGENCE_TTL)
+    return self.send_json(result)
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
   if p.path=='/api/scouting/players/similar':
    from services.api.scouting import ScoutingEngine, compare_similar_players

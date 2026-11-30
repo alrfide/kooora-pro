@@ -21,7 +21,12 @@ def aggregate_player_records(player_id, records):
     seen = set()
     clean = []
     for index, raw in enumerate(records or []):
-        if not isinstance(raw, dict) or str(raw.get("player_id", "")) != str(player_id):
+        # A record links by player_id or by canonical_player_id — the
+        # two spellings of the same explicit link (audit cycle 30: the
+        # readers matched canonical_player_id but the aggregator only
+        # accepted player_id, so every canonically linked statistic was
+        # silently dropped and scouting always read zero).
+        if not isinstance(raw, dict) or str(raw.get("player_id") or raw.get("canonical_player_id") or "") != str(player_id):
             continue
         source = str(raw.get("source") or "unspecified")
         ref = str(raw.get("record_id") or raw.get("fixture_id") or index)

@@ -181,3 +181,28 @@ class NeonTransferGuardTests(unittest.TestCase):
         self.clear_caches()
         _status, third = self.get("/api/ratings/elo")
         self.assertEqual(third["matches_counted"], counted_first + 1)
+
+    def test_scouting_players_cached_across_data_change(self):
+        """Audit cycle 30: /api/scouting/players scans the whole store
+        per call (canonical catalogue + derived lineups/events), so it
+        gets the same 300 s APP_CACHE as the other intelligence boards.
+        The canonical store starts empty here, so the first response is
+        an empty derived list; a lineup added afterwards must stay
+        invisible until the cache is cleared."""
+        status, first = self.get("/api/scouting/players")
+        self.assertEqual(status, 200)
+        self.assertEqual(first["items"], [])
+        from services.api.persistence import CanonicalStore
+        store = CanonicalStore(server.CANONICAL_DB)
+        store.record_source("espn", "lineup", "espn-guard-1:arsenal", {
+            "fixture_id": "espn-guard-1", "team": "Arsenal",
+            "players": [{"name": "Guard Striker", "position": "ST",
+                         "starter": True}]})
+        _status, second = self.get("/api/scouting/players")
+        self.assertEqual(second, first)  # cached: no re-scan
+        self.clear_caches()
+        _status, third = self.get("/api/scouting/players")
+        players = {item["player"] for item in third["items"]}
+        self.assertIn("Guard Striker", players)
+        self.assertEqual(
+            third["source"], "derived-from-stored-lineups-and-events")
