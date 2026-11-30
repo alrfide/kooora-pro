@@ -1627,6 +1627,17 @@ class Handler(SimpleHTTPRequestHandler):
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
    store=CanonicalStore(CANONICAL_DB)
    profile=player_data_module.build_player_profile(store,matches_by_id,name,team)
+   if profile is None:
+    # Audit cycle 57: the player SEO page links by slug
+    # (seo_pages.player_id_for: ``abdallah-sima--lens``), but the profile
+    # endpoint only matched the display name, so ``?player=abdallah-sima``
+    # answered 404. Resolve the slug to the stored display name and retry;
+    # the exact-name path above is untouched, and ``name`` is rebound so
+    # the ratings loop below matches the resolved display name too.
+    resolved=player_data_module.resolve_player_name_by_slug(store,name,team)
+    if resolved:
+     name=resolved
+     profile=player_data_module.build_player_profile(store,matches_by_id,name,team)
    if profile is None:return self.send_json({'error':'no persisted player data for this player','note':'Player data is persisted for finished matches by services/workers/sync_player_data.py; players from matches without a persisted summary have no profile yet.'},404)
    finished=[m for m in items if str(m.get('status')) in ('FT','AET','PEN')]
    covered={str(r['payload'].get('fixture_id') or '') for r in store.source_records('espn','lineup')}

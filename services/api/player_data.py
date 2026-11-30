@@ -21,6 +21,7 @@ Persistence uses the platform's own extension points:
 """
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -206,3 +207,57 @@ def build_player_profile(store, matches_by_id: dict, player: str,
         'unavailable': ['per-player passes, shots and tackles — not supplied by the ESPN summary feed',
                         'exact minutes played — only substitution events are recorded'],
     }
+
+
+def _slugify(text: Any) -> str:
+    """Local mirror of ``services.api.seo_pages.slugify`` (kept here so
+    this module stays importable without the SEO module): casefolded,
+    alphanumerics kept (Unicode-aware), runs of anything else collapsed
+    to single dashes. The two must stay in sync — see
+    test_player_profile_slug.SlugMirrorTests."""
+    value = str(text or '').strip().casefold()
+    value = ''.join(ch if (ch.isalnum() or ch in '-_') else '-' for ch in value)
+    return re.sub(r'-{2,}', '-', value).strip('-') or 'x'
+
+
+def resolve_player_name_by_slug(store, query: str, team: str | None = None) -> str | None:
+    """Resolve a URL slug (``abdallah-sima``) to the stored display name
+    (``Abdallah Sima``) so ``/api/players/profile`` accepts the same slug
+    form the player SEO page uses (``seo_pages.player_id_for``).
+
+    Only consulted after an exact-name lookup misses, so existing
+    callers are unaffected. Scans the stored lineup rosters first, then
+    the event actors/assisters (a player can hold a profile from events
+    alone). Returns None when no stored name slugifies to the query.
+    Poison rows are skipped, never raised (audit cycle 21)."""
+    wanted = _slugify(query)
+    if not wanted or wanted == 'x':
+        return None
+    wanted_team = str(team or '').strip().casefold() or None
+    for row in store.source_records(SOURCE, 'lineup'):
+        payload = row['payload']
+        if not isinstance(payload, dict):
+            continue
+        lineup_team = str(payload.get('team') or '')
+        if wanted_team and lineup_team.casefold() != wanted_team:
+            continue
+        entries = payload.get('players') or []
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get('name') or '').strip()
+            if name and _slugify(name) == wanted:
+                return name
+    for payload in _player_events(store):
+        if not isinstance(payload, dict):
+            continue
+        event_team = str(payload.get('team') or '')
+        if wanted_team and event_team.casefold() != wanted_team:
+            continue
+        for key in ('player', 'assist'):
+            name = str(payload.get(key) or '').strip()
+            if name and _slugify(name) == wanted:
+                return name
+    return None
