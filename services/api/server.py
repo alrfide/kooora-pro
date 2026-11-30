@@ -1748,7 +1748,17 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/stats/standings':
    league=q.get('league',[''])[0].strip()
    if espn_enabled():
-    slug=espn_provider.resolve_league(league) or espn_provider.configured_leagues()[0]
+    # Audit cycle 49 (2026-11-30): an unresolvable league used to fall
+    # back silently to the first configured league, so
+    # /api/stats/standings?league=sau.1 served the Premier League table
+    # while labelling it league_filter=sau.1. The /api/news endpoint
+    # already answers 'unknown league' 400 for the same input — mirror
+    # it here instead of serving the wrong league's table. No league
+    # parameter keeps the old default (first configured league).
+    slug=espn_provider.resolve_league(league) if league else None
+    if league and slug is None:
+     return self.send_json({'error':'unknown league'},400)
+    slug=slug or espn_provider.configured_leagues()[0]
     try:
      table=ENGINE.standings(slug);rows=table['items']
      return self.send_json({'items':rows,'league_filter':league or espn_provider.LEAGUES.get(slug,(slug,))[0],'source':'espn','verified_live_feed':not table['stale'],'provider':'espn','league_slug':slug,'updated_at':table['updated_at'],'stale':table['stale']})
