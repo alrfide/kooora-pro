@@ -163,10 +163,17 @@ def build_player_index(store, matches_by_id: dict) -> dict:
     index: dict[str, dict] = {}
     for row in store.source_records('espn', 'lineup'):
         payload = row['payload']
+        if not isinstance(payload, dict):
+            continue
         team = str(payload.get('team') or '')
         match_id = str(payload.get('fixture_id') or '')
         kickoff = str((matches_by_id.get(match_id) or {}).get('kickoff') or '')
-        for entry in payload.get('players') or []:
+        entries = payload.get('players') or []
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             name = str(entry.get('name') or '').strip()
             if not name:
                 continue
@@ -610,8 +617,12 @@ def render_match_page(base: str, match: dict, events: list, lineups: list,
     if lineups:
         body.append('<h2>التشكيلات</h2>')
         for lineup in lineups:
+            if not isinstance(lineup, dict):
+                continue
             team = str(lineup.get('team') or '')
-            starters = [p for p in (lineup.get('players') or []) if p.get('starter')]
+            entries = lineup.get('players') or []
+            starters = [p for p in entries if isinstance(p, dict)
+                        and p.get('starter')] if isinstance(entries, list) else []
             names = []
             for entry in starters:
                 name = str(entry.get('name') or '')

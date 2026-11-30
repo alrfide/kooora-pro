@@ -81,9 +81,16 @@ def derived_player_profiles(store, source="espn"):
 
     for row in store.source_records(source, "lineup"):
         payload = row["payload"]
+        if not isinstance(payload, dict):
+            continue
         team = str(payload.get("team") or "")
         fixture_id = str(payload.get("fixture_id") or "")
-        for entry in payload.get("players") or []:
+        entries = payload.get("players") or []
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             name = str(entry.get("name") or "").strip()
             if not name:
                 continue
@@ -99,6 +106,8 @@ def derived_player_profiles(store, source="espn"):
 
     for row in store.source_records(source, "event"):
         payload = row["payload"]
+        if not isinstance(payload, dict):
+            continue
         team = str(payload.get("team") or "")
         kind = str(payload.get("type") or "").strip().lower()
         name = str(payload.get("player") or "").strip()

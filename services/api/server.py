@@ -1038,12 +1038,15 @@ class Handler(SimpleHTTPRequestHandler):
    if kind in {'all','player','team','league'}:
     canonical_counts={}
     try:
-     # NOTE (daily audit 2026-11-29): GlobalDataHub is ALSO imported inside
-     # do_GET by later branches, which makes the name a do_GET local --
-     # without this in-branch import the reference below raises
-     # UnboundLocalError, the except swallows it, and every team/player/
-     # league result silently vanishes (matches kept working, which hid it).
-     from services.api.global_hub import GlobalDataHub
+     # NOTE (audit cycle 21, 2026-11-30): GlobalDataHub and CanonicalStore
+     # are imported ONCE at module level (server.py:13-14). A function-level
+     # re-import inside do_GET/do_POST makes the name a method local for
+     # the WHOLE method, so any other branch using it first raises
+     # UnboundLocalError and the request dies with an empty 502 -- that
+     # is exactly what the cycle-18 search fallback did to CanonicalStore
+     # (top-assists, profiles, season ratings, TOTW, match centre all
+     # 502 while search itself kept working). Never re-import a
+     # module-level name inside a handler; use the module import.
      hub=GlobalDataHub(CANONICAL_DB)
      for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
       found=hub.search(entity_kind,term,limit=limit).get('items',[])
@@ -1068,7 +1071,6 @@ class Handler(SimpleHTTPRequestHandler):
        results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
       elif entity_kind=='player':
        from services.api.derived_players import derived_player_profiles
-       from services.api.persistence import CanonicalStore
        derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if term.casefold() in str(p['player']).casefold()]
        results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
      except Exception as exc:
@@ -1138,7 +1140,6 @@ class Handler(SimpleHTTPRequestHandler):
    result=ENGINE.leagues()
    return self.send_json({'items':result['items'],'source':result['source'],'updated_at':result['updated_at'],'stale':result['stale']})
   if p.path in {'/api/hub/leagues','/api/hub/teams','/api/hub/players'}:
-   from services.api.global_hub import GlobalDataHub
    entity_type=p.path.rsplit('/',1)[-1][:-1]
    try:
     limit=min(100,max(1,int(q.get('limit',['50'])[0]))); offset=max(0,int(q.get('offset',['0'])[0]))
@@ -1146,7 +1147,6 @@ class Handler(SimpleHTTPRequestHandler):
         q.get('team_id',[None])[0],q.get('league_id',[None])[0]))
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
   if p.path=='/api/hub/transfers':
-   from services.api.global_hub import GlobalDataHub
    try:
     limit=min(100,max(1,int(q.get('limit',['50'])[0])))
     hub=GlobalDataHub(CANONICAL_DB)
@@ -1231,15 +1231,12 @@ class Handler(SimpleHTTPRequestHandler):
    # parts includes the 'api' segment: ['api','hub',<type>,<id>(,<extra>)]
    parts=[urllib.parse.unquote(x) for x in p.path.split('/') if x]
    if len(parts)==5 and parts[2]=='players' and parts[4]=='career':
-    from services.api.global_hub import GlobalDataHub
     item=GlobalDataHub(CANONICAL_DB).career(parts[3])
     return self.send_json({'item':item} if item else {'error':'player not found'},200 if item else 404)
    if len(parts)==5 and parts[2]=='teams' and parts[4]=='transfer-stats':
-    from services.api.global_hub import GlobalDataHub
     item=GlobalDataHub(CANONICAL_DB).team_transfer_stats(parts[3])
     return self.send_json({'item':item} if item else {'error':'team not found'},200 if item else 404)
    if len(parts)==4 and parts[2] in {'leagues','teams','players'}:
-    from services.api.global_hub import GlobalDataHub
     entity_type=parts[2][:-1]
     item=GlobalDataHub(CANONICAL_DB).profile(entity_type,parts[3])
     return self.send_json({'item':item} if item else {'error':'entity not found'},200 if item else 404)
@@ -1606,6 +1603,8 @@ class Handler(SimpleHTTPRequestHandler):
    assists_by_id={}
    for row in CanonicalStore(CANONICAL_DB).source_records('espn','event'):
     payload=row['payload']
+    if not isinstance(payload,dict):
+     continue
     if payload.get('assist'):assists_by_id[str(payload.get('id'))]=payload['assist']
    for event in events:
     assist=assists_by_id.get(str(event.get('id')))
@@ -2154,7 +2153,6 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json({'applied':True,'action':action,'target_type':target_type,'target_id':target_id})
   if p=='/api/admin/hub/transfers':
    if not self.authorized_for(p):return self.send_json({'error':'unauthorized'},401)
-   from services.api.global_hub import GlobalDataHub
    try:
     transfer_id=GlobalDataHub(CANONICAL_DB).record_transfer(data)
     with connect() as c:c.execute('INSERT INTO audit(action,actor,created_at,details) VALUES(?,?,?,?)',('hub_transfer_upsert',self.principal()['username'],int(time.time()),json.dumps({'transfer_id':transfer_id,'source':data.get('source')})))

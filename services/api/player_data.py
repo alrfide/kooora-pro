@@ -112,11 +112,18 @@ def build_player_profile(store, matches_by_id: dict, player: str,
     identity_kickoff = ''
     for row in store.source_records(SOURCE, 'lineup'):
         payload = row['payload']
+        if not isinstance(payload, dict):
+            continue
         match_id = str(payload.get('fixture_id') or '')
         lineup_team = str(payload.get('team') or '')
         if wanted_team and lineup_team.casefold() != wanted_team:
             continue
-        for entry in payload.get('players') or []:
+        entries = payload.get('players') or []
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             if str(entry.get('name') or '').strip().casefold() != wanted:
                 continue
             appeared = bool(entry.get('starter') or entry.get('subbed_in'))

@@ -147,6 +147,23 @@ class _PostgresCompat:
     def execute(self, statement, params=()):
         return self.connection.execute(_qmark_to_format(statement), params)
 
+def _loads_object(raw):
+    """Parse a stored JSON blob that must decode to an object.
+
+    Audit cycle 21: one unreadable canonical row (truncated JSON, or a
+    JSON value that is not an object) crashed every endpoint that scans
+    the store -- top-assists, player profiles, season ratings, team of
+    the week, match centre -- with a 502 and an empty body, because the
+    readers called ``json.loads`` / ``.get`` unguarded. A single bad row
+    must never take down a whole board: callers skip ``None`` rows.
+    """
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
 class CanonicalStore:
     _postgres_init_lock = __import__("threading").RLock()
     _postgres_initialized: set[str] = set()
@@ -376,7 +393,13 @@ class CanonicalStore:
         params.append(limit)
         with self._connect() as db:
             rows=db.execute(sql,params).fetchall()
-            return [{**dict(row), 'payload':json.loads(row['payload_json'])} for row in rows]
+            out=[]
+            for row in rows:
+                payload=_loads_object(row['payload_json'])
+                if payload is None:
+                    continue
+                out.append({**dict(row), 'payload':payload})
+            return out
 
     def list_entities(self, entity_type: str, limit: int=200) -> list[dict]:
         if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
@@ -384,7 +407,7 @@ class CanonicalStore:
         limit=max(1,min(int(limit),500))
         with self._connect() as db:
             rows=db.execute('SELECT id,entity_type,display_name,attributes_json,updated_at FROM canonical_entity WHERE entity_type=? ORDER BY display_name LIMIT ?', (entity_type,limit)).fetchall()
-            return [{**dict(row),'attributes':json.loads(row['attributes_json'])} for row in rows]
+            return [{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows]
 
     def get_entity(self, entity_type: str, entity_id: str) -> dict | None:
         """Return a canonical entity and non-sensitive source provenance."""
@@ -399,7 +422,7 @@ class CanonicalStore:
                 FROM source_record WHERE canonical_entity_id=? AND entity_type=?
                 ORDER BY source,external_id""",(entity_id,entity_type)).fetchall()
             result=dict(row)
-            result['attributes']=json.loads(result.pop('attributes_json'))
+            result['attributes']=_loads_object(result.pop('attributes_json')) or {}
             result['sources']=[dict(item) for item in sources]
             return result
 
@@ -415,7 +438,7 @@ class CanonicalStore:
             rows=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
                 FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?
                 ORDER BY display_name LIMIT ? OFFSET ?""",(entity_type,needle,limit,offset)).fetchall()
-            return ([{**dict(row),'attributes':json.loads(row['attributes_json'])} for row in rows],total)
+            return ([{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows],total)
 
     def list_match_details(self, fixture_id: str, limit: int=300) -> list[dict]:
         """Return stored event/lineup/statistics payloads for one source fixture ID."""
@@ -426,7 +449,9 @@ class CanonicalStore:
                 "ORDER BY last_seen_at DESC LIMIT ?",(limit*5,)).fetchall()
         items=[]
         for row in rows:
-            payload=json.loads(row['payload_json'])
+            payload=_loads_object(row['payload_json'])
+            if payload is None:
+                continue
             if str(payload.get('fixture_id','')) == str(fixture_id):
                 items.append({'source':row['source'],'entity_type':row['entity_type'],
                     'external_id':row['external_id'],'last_seen_at':row['last_seen_at'],'payload':payload})
@@ -450,7 +475,13 @@ class CanonicalStore:
             rows=db.execute("SELECT external_id,payload_json,last_seen_at FROM source_record "
                 "WHERE source=? AND entity_type=? ORDER BY last_seen_at LIMIT ?",
                 (source,entity_type,limit)).fetchall()
-            return [{**dict(row), 'payload': json.loads(row['payload_json'])} for row in rows]
+            out=[]
+            for row in rows:
+                payload=_loads_object(row['payload_json'])
+                if payload is None:
+                    continue
+                out.append({**dict(row), 'payload': payload})
+            return out
 
     def search_transfer_player_ids(self, team_id=None, league_id=None) -> set[str]:
         clauses=[]; params=[]
@@ -464,7 +495,6 @@ class CanonicalStore:
             return {row['player_id'] for row in rows}
 
     def upsert_transfer(self, record: dict) -> str:
-        import uuid
         source=str(record['source']); reference=str(record['source_reference'])
         transfer_id='transfer:'+str(uuid.uuid5(uuid.NAMESPACE_URL,source+':'+reference))
         values=(transfer_id,str(record['player_id']),record.get('from_team_id'),record.get('to_team_id'),

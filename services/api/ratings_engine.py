@@ -68,9 +68,14 @@ def _grouped(store) -> tuple[dict, dict]:
     lineups_by: dict[str, list] = defaultdict(list)
     events_by: dict[str, list] = defaultdict(list)
     for row in store.source_records('espn', 'lineup'):
-        lineups_by[str(row['payload'].get('fixture_id') or '')].append(row['payload'])
+        payload = row['payload']
+        if not isinstance(payload, dict):
+            continue
+        lineups_by[str(payload.get('fixture_id') or '')].append(payload)
     for row in store.source_records('espn', 'event'):
         payload = row['payload']
+        if not isinstance(payload, dict):
+            continue
         events_by[str(payload.get('fixture_id') or payload.get('match_id') or '')].append(payload)
     return lineups_by, events_by
 
@@ -106,12 +111,19 @@ def _ratings_from(lineups: list, events: list, fixture: dict) -> list[dict]:
 
     players: dict[str, dict] = {}
     for lineup in lineups:
+        if not isinstance(lineup, dict):
+            continue
         team = str(lineup.get('team') or '')
         conceded, won = team_context(team)
         lost = (home_score is not None and away_score is not None
                 and home_score != away_score and not won
                 and team in (home, away))
-        for entry in lineup.get('players') or []:
+        entries = lineup.get('players') or []
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             if not (entry.get('starter') or entry.get('subbed_in')):
                 continue
             name = str(entry.get('name') or '')
@@ -136,6 +148,8 @@ def _ratings_from(lineups: list, events: list, fixture: dict) -> list[dict]:
                 'methodology_version': VERSION,
             }
     for event in events:
+        if not isinstance(event, dict):
+            continue
         kind = str(event.get('type') or '')
         actor = str(event.get('player') or '')
         if actor in players and kind in ('goal', 'penalty_goal', 'own_goal',

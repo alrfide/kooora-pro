@@ -87,7 +87,8 @@ def main():
     covered_after = {str(r['payload'].get('fixture_id') or '')
                      for r in store.source_records('espn', 'lineup')}
     players = {str(p.get('name')) for r in store.source_records('espn', 'lineup')
-               for p in (r['payload'].get('players') or []) if p.get('name')}
+               for p in (r['payload'].get('players') or [])
+               if isinstance(p, dict) and p.get('name')}
     report = {'source': 'espn', 'kind': 'player-data',
               'finished_matches': len(rows),
               'already_covered': len(rows) - len(pending) - (0 if not args.limit else 0),
