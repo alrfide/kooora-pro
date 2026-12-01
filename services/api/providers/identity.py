@@ -60,6 +60,18 @@ _NAME_ALIASES = {
     'internazionale': 'inter',
     'inter milan': 'inter',
     'internazionale milano': 'inter',
+    # Hamburger SV: ESPN files the club as 'Hamburger SV' while
+    # TheSportsDB files it as 'Hamburg'. Dropping the generic token
+    # 'sv' leaves 'hamburger' vs 'hamburg', so the club fragmented:
+    # the 'Hamburger SV' hub showed an empty squad while 'Hamburg SV'
+    # held 26 players (verified live 2026-12-01, audit cycle 92).
+    'hamburger': 'hamburg',
+    # Montpellier HSC: ESPN files 'Montpellier HSC', TheSportsDB
+    # 'Montpellier'. 'hsc' is not a generic token, so the keys
+    # differed ('montpellier hsc' vs 'montpellier') and roster
+    # records filed as 'Montpellier' were invisible to the
+    # 'Montpellier HSC' hub (same cycle).
+    'montpellier hsc': 'montpellier',
 }
 
 

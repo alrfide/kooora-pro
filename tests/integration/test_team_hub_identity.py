@@ -132,5 +132,70 @@ class TeamKeySharedVariantTests(unittest.TestCase):
         self.assertEqual(hub['stats']['played'], 2)
 
 
+class HamburgerMontpellierHubTests(unittest.TestCase):
+    """Variant spellings that key differently WITHOUT a name alias.
+
+    Root cause (verified live 2026-12-01, audit cycle 92): dropping
+    the generic token 'sv' leaves 'Hamburger SV' -> 'hamburger' but
+    'Hamburg SV' -> 'hamburg', so the same club fragmented — the
+    'Hamburger SV' hub showed an empty squad while 'Hamburg SV' held
+    26 players. Likewise 'Montpellier HSC' -> 'montpellier hsc' vs
+    TheSportsDB 'Montpellier' -> 'montpellier', so roster records
+    filed as 'Montpellier' were invisible to the 'Montpellier HSC'
+    hub. The _NAME_ALIASES entries ('hamburger' -> 'hamburg',
+    'montpellier hsc' -> 'montpellier') reunite both clubs.
+    """
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        from services.api.persistence import CanonicalStore
+        self.primary_path = Path('/tmp') / 'kooora-hubid3.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubid3-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            # Hamburg: ESPN spelling + TheSportsDB spelling, one club.
+            server.save_match(c, _match('espn-bul-1', 'Hamburger SV', 'Werder Bremen', 2, 1,
+                                        '2026-11-22T14:30:00Z', league='German Bundesliga'), 'espn')
+            server.save_match(c, _match('espn-bul-2', 'Hamburg', 'FC St. Pauli', 1, 1,
+                                        '2026-11-29T17:30:00Z', league='German Bundesliga'), 'espn')
+            # Montpellier: ESPN spelling only in the primary store.
+            server.save_match(c, _match('espn-l2-1', 'Montpellier HSC', 'Lille', 0, 2,
+                                        '2026-11-22T19:00:00Z', league='French Ligue 2'), 'espn')
+        canonical = CanonicalStore(self.canonical_path)
+        # Lineups filed under the TheSportsDB spelling of Hamburg.
+        canonical.record_source('espn', 'lineup', 'espn-bul-2:hamburg',
+                                {'team': 'Hamburg', 'fixture_id': 'espn-bul-2',
+                                 'players': [{'name': 'F. Vieira', 'starter': True, 'position': 'Attacking Midfield', 'number': 10},
+                                             {'name': 'B. Jatta', 'starter': True, 'position': 'Midfielder', 'number': 18}]})
+        # Canonical roster records filed under the short spellings.
+        canonical.ensure_entity('player', 'D. Heuer Fernandes',
+                                {'team': 'Hamburg SV', 'position': 'Goalkeeper',
+                                 'nationality': 'Germany', 'source': 'thesportsdb'},
+                                entity_id='player:thesportsdb:888')
+        canonical.ensure_entity('player', 'T. Savanier',
+                                {'team': 'Montpellier', 'position': 'Midfielder',
+                                 'nationality': 'France', 'source': 'thesportsdb'},
+                                entity_id='player:thesportsdb:887')
+
+    def test_hamburger_hub_sees_hamburg_records(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:hamburger-sv')
+        self.assertIsNotNone(hub)
+        names = [p['name'] for p in hub['squad']]
+        self.assertIn('F. Vieira', names)
+        self.assertIn('B. Jatta', names)
+        self.assertIn('D. Heuer Fernandes', names)
+        # Matches span both stored identities.
+        self.assertEqual(hub['stats']['played'], 2)
+
+    def test_montpellier_hsc_hub_sees_montpellier_roster(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:montpellier-hsc')
+        self.assertIsNotNone(hub)
+        self.assertIn('T. Savanier', [p['name'] for p in hub['squad']])
+        self.assertEqual(hub['stats']['played'], 1)
+
+
 if __name__ == '__main__':
     unittest.main()
