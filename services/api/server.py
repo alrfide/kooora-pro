@@ -18,6 +18,7 @@ from services.api import analytics as analytics_module
 from services.api.cache.redis_cache import Cache
 from services.api.cache.response_cache import ResponseCache
 from services.api import env as env_config
+from services.api.textutil import fold_accents
 from services.api.http import cache_policy
 from services.api.auth.session_store import SessionStore
 from services.api.persistence.postgres_probe import probe as postgres_probe
@@ -1029,11 +1030,11 @@ class Handler(SimpleHTTPRequestHandler):
    cache_key='search:'+json.dumps([term,kind,limit],ensure_ascii=False)
    cached=APP_CACHE.get(cache_key)
    if cached is not None:return self.send_json(cached)
-   items,source=self.matches(); needle=term.casefold(); results=[]
+   items,source=self.matches(); needle=fold_accents(term); results=[]
    if kind in {'all','match'}:
     for m in items:
      home=str(m.get('home','')); away=str(m.get('away','')); league_name=str(m.get('league',''))
-     if needle in ' '.join((home,away,league_name)).casefold():
+     if needle in fold_accents(' '.join((home,away,league_name))):
       results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
    if kind in {'all','player','team','league'}:
     canonical_counts={}
@@ -1067,11 +1068,17 @@ class Handler(SimpleHTTPRequestHandler):
       if entity_kind in {'team','league'}:
        table='teams' if entity_kind=='team' else 'leagues'
        with connect() as c:rows=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+term+'%',limit))]
+       if not rows:
+        # Accent-insensitive fallback (cycle 81): SQL LIKE cannot fold
+        # accents, so scan the small catalogue table in Python.
+        folded=fold_accents(term)
+        with connect() as c:catalog=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' ORDER BY name')]
+        rows=[r for r in catalog if folded in fold_accents(r['name'])][:limit]
        seen={str(x.get('id')) for x in results if x.get('type')==entity_kind}
        results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
       elif entity_kind=='player':
        from services.api.derived_players import derived_player_profiles
-       derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if term.casefold() in str(p['player']).casefold()]
+       derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if fold_accents(term) in fold_accents(p['player'])]
        results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
      except Exception as exc:
       print('Search catalogue fallback unavailable:',type(exc).__name__)

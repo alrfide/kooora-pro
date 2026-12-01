@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from services.api.textutil import fold_accents
+
 SCHEMA = '''
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS canonical_entity (
@@ -438,6 +440,20 @@ class CanonicalStore:
             rows=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
                 FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?
                 ORDER BY display_name LIMIT ? OFFSET ?""",(entity_type,needle,limit,offset)).fetchall()
+            if total == 0:
+                # Accent-insensitive fallback (daily audit cycle 81): SQL
+                # LIKE/ILIKE cannot fold accents portably, so when the
+                # exact match finds nothing, scan the (small) entity list
+                # in Python with folded comparison. 'Mbappe' finds
+                # 'Mbappé'; 'Atletico' finds 'Atlético-MG'. Runs only on
+                # zero exact hits, so exact-match behaviour is unchanged.
+                folded=fold_accents(query.strip())
+                if folded:
+                    all_rows=db.execute("""SELECT id,entity_type,display_name,attributes_json,updated_at
+                        FROM canonical_entity WHERE entity_type=? ORDER BY display_name""",(entity_type,)).fetchall()
+                    matched=[row for row in all_rows if folded in fold_accents(row['display_name'])]
+                    total=len(matched)
+                    rows=matched[offset:offset+limit]
             return ([{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows],total)
 
     def list_match_details(self, fixture_id: str, limit: int=300) -> list[dict]:
