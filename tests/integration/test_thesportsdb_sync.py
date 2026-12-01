@@ -106,6 +106,111 @@ class ParseTeamIdentityTests(unittest.TestCase):
         self.assertIsNone(meta['venue_location'])
 
 
+class ParseTeamSportGenderGuardTests(unittest.TestCase):
+    """Sport/gender guard in identity matching (daily audit cycle 90).
+
+    Poison rows filed 2026-11-29 because a namesake from another
+    sport — or a women's team — shares the club's exact name, so the
+    name-key check alone accepted it: Nottingham Forest Netball
+    (idTeam 148600, "Nottingham Arena"), AS Monaco Basket (136263),
+    Lille field hockey (151561), AFC Bournemouth Women (153814).
+    Fixtures below mirror those live records (sport/gender/league
+    as returned by lookupteam); the Monaco soccer control is
+    synthetic (idTeam 999001) — only its sport/gender fields are
+    under test. Every rejection test FAILS on the pre-guard code
+    (name key alone matched) and passes with the guard.
+    """
+
+    NOTTINGHAM_NETBALL = {
+        'idTeam': '148600', 'strTeam': 'Nottingham Forest',
+        'strTeamAlternate': 'Nottingham Forest Netball',
+        'strTeamShort': '', 'intFormedYear': '2025',
+        'strSport': 'Netball', 'strGender': 'Female',
+        'strLeague': 'UK Netball Superleague', 'strCountry': 'England',
+        'strStadium': 'Nottingham Arena',
+        'strLocation': 'Nottingham, England',
+    }
+    MONACO_BASKET = {
+        'idTeam': '136263', 'strTeam': 'AS Monaco',
+        'strTeamAlternate': '', 'strTeamShort': '',
+        'strSport': 'Basketball', 'strGender': 'Male',
+        'strLeague': 'French LNB Pro A', 'strCountry': 'Monaco',
+        'strStadium': 'Salle Gaston Médecin',
+    }
+    BOURNEMOUTH_WOMEN = {
+        'idTeam': '153814', 'strTeam': 'Bournemouth',
+        'strTeamAlternate': 'AFC Bournemouth Women',
+        'strTeamShort': '', 'strSport': 'Soccer', 'strGender': 'Female',
+        'strLeague': "Women's Super League", 'strCountry': 'England',
+        'strStadium': 'Vitality Stadium',
+    }
+    MONACO_SOCCER = {
+        'idTeam': '999001', 'strTeam': 'AS Monaco',
+        'strTeamAlternate': 'AS Monaco FC', 'strTeamShort': 'ASM',
+        'strSport': 'Soccer', 'strGender': 'Male',
+        'strLeague': 'French Ligue 1', 'strCountry': 'Monaco',
+        'strStadium': 'Stade Louis II',
+    }
+
+    def test_netball_namesake_same_name_rejected(self):
+        payload = {'teams': [self.NOTTINGHAM_NETBALL]}
+        self.assertIsNone(
+            thesportsdb.parse_team(payload, 'Nottingham Forest'))
+
+    def test_basketball_namesake_same_name_rejected(self):
+        payload = {'teams': [self.MONACO_BASKET]}
+        self.assertIsNone(thesportsdb.parse_team(payload, 'AS Monaco'))
+
+    def test_womens_soccer_same_name_rejected(self):
+        payload = {'teams': [self.BOURNEMOUTH_WOMEN]}
+        self.assertIsNone(thesportsdb.parse_team(payload, 'Bournemouth'))
+
+    def test_mens_soccer_same_name_accepted(self):
+        meta = thesportsdb.parse_team(
+            {'teams': [self.MONACO_SOCCER]}, 'AS Monaco')
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['thesportsdb_id'], '999001')
+        self.assertEqual(meta['venue'], 'Stade Louis II')
+
+    def test_mixed_payload_skips_poison_and_picks_soccer(self):
+        payload = {'teams': [self.MONACO_BASKET, self.MONACO_SOCCER]}
+        meta = thesportsdb.parse_team(payload, 'AS Monaco')
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['thesportsdb_id'], '999001')
+
+    def test_record_without_sport_or_gender_still_accepted(self):
+        # Older fixtures / responses declare neither field — the guard
+        # rejects only a positively wrong sport/gender, never an
+        # absent one (REAL_MADRID fixture carries neither).
+        meta = thesportsdb.parse_team({'teams': [REAL_MADRID]}, 'Real Madrid')
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta['thesportsdb_id'], '108559')
+
+    def test_sport_and_gender_match_case_insensitively(self):
+        team = dict(self.MONACO_SOCCER, strSport='SOCCER', strGender='MALE')
+        self.assertIsNotNone(
+            thesportsdb.parse_team({'teams': [team]}, 'AS Monaco'))
+        team = dict(self.MONACO_SOCCER, strSport='NETBALL')
+        self.assertIsNone(
+            thesportsdb.parse_team({'teams': [team]}, 'AS Monaco'))
+
+    def test_fetch_team_files_nothing_when_only_poison_returns(self):
+        # End-to-end sync path: the only searchteams result for the
+        # name is the netball namesake, so fetch_team returns None
+        # (not_found, no poison filed) instead of the poison row.
+        calls = []
+
+        def fake_fetch(url):
+            import urllib.parse
+            calls.append(urllib.parse.parse_qs(
+                urllib.parse.urlparse(url).query)['t'][0])
+            return {'teams': [self.NOTTINGHAM_NETBALL]}
+
+        with mock.patch.object(thesportsdb, '_fetch_json', fake_fetch):
+            self.assertIsNone(thesportsdb.fetch_team('Nottingham Forest'))
+        self.assertEqual(calls, ['Nottingham Forest'])
+
+
 def fake_meta(name, tsdb_id='999'):
     return {'name': name, 'short_name': None, 'aliases': [], 'badge': None,
             'logo': None, 'venue': 'Some Stadium', 'venue_location': None,

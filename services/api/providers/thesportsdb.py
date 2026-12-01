@@ -72,7 +72,24 @@ def _identity_matches(team: dict, wanted_key: str) -> bool:
     any of its declared alternate names — never a substring or a
     namesake (searching "Inter" returns CF Intercity, whose key
     "intercity" is not "inter", so it can never be filed as Inter).
+
+    Sport/gender guard (daily audit cycle 90, 2026-12-01): the
+    platform syncs men's soccer clubs only, and poison rows were
+    filed because a namesake from another sport — or a women's team
+    — shares the club's exact name (Nottingham Forest Netball
+    idTeam 148600, AS Monaco Basket 136263, Lille field hockey
+    151561, AFC Bournemouth Women 153814). A record whose declared
+    sport is not Soccer, or whose declared gender is not Male, can
+    never be the requested club. Records that declare neither field
+    (older fixtures) are still accepted — the guard rejects only a
+    positively wrong sport or gender, never an absent one.
     """
+    sport = str(team.get('strSport') or '').strip().casefold()
+    if sport and sport != 'soccer':
+        return False
+    gender = str(team.get('strGender') or '').strip().casefold()
+    if gender and gender != 'male':
+        return False
     if team_key(team.get('strTeam')) == wanted_key:
         return True
     for part in str(team.get('strTeamAlternate') or '').split(','):
