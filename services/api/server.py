@@ -2003,6 +2003,20 @@ class Handler(SimpleHTTPRequestHandler):
     rows=[dict(r) for r in c.execute('SELECT r.rating,r.updated_at,u.username FROM community_player_ratings r JOIN users u ON u.id=r.user_id WHERE r.player_id=? ORDER BY r.updated_at DESC LIMIT 100',(player_id,))]
    return self.send_json({'player_id':player_id,'ratings':rows,'count':len(rows),'average':round(sum(x['rating'] for x in rows)/len(rows),2) if rows else None,'note':'Fan ratings are subjective community opinions, not official player performance scores.'})
   if p.path=='/api/stream':return self.stream()
+  # Audit cycle 79: clean deep links to the SPA's hash-routed sections
+  # (/transfers, /about, ...) used to fall through to
+  # SimpleHTTPRequestHandler and die with a bare Python "Error response"
+  # 404. Redirect exactly the twelve known section slugs (app.js
+  # PAGE_SECTIONS) to their hash route, so a shared or typed clean URL
+  # opens the right section instead of an unbranded error page. 302,
+  # not 301: the mapping is a routing shim, not a permanent URL move.
+  # Anything else keeps the plain 404 -- unknown paths must never
+  # return 200. Query strings are dropped: sections take no query.
+  _section=p.path[1:] if p.path.startswith('/') else p.path
+  if _section.endswith('/'): _section=_section[:-1]
+  if _section in ('home','matches','leagues','news','transfers','calendar','directory','predictions','scouting','community','fan','about'):
+   self.send_response(302); self.send_header('Location','/#'+_section)
+   self.send_header('Content-Length','0'); self.end_headers(); return
   return super().do_GET()
  def do_POST(self):
   parsed=urllib.parse.urlparse(self.path); p=parsed.path
