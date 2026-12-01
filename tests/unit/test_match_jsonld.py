@@ -162,6 +162,45 @@ class MatchVenueEnrichmentTests(unittest.TestCase):
         out = server._enrich_match_venue(match)
         self.assertIs(out, match)
 
+    def test_atletico_mg_venue_from_static_fallback(self):
+        # Audit cycle 101: the weekly TheSportsDB sync provably cannot
+        # resolve Atlético Mineiro (no stored spelling yields idTeam
+        # 134299), so no canonical row exists for the club in a fresh
+        # store and the venue map stayed empty for it — the live GSC
+        # location check failed (76/77). The static fallback carries
+        # the provider's own verified fields (Arena MRV, Belo
+        # Horizonte, Brazil); store data still wins when a row exists.
+        match = dict(HISTORY_MATCH, home="Atlético-MG",
+                     away="Vasco da Gama")
+        out = server._enrich_match_venue(match)
+        self.assertEqual(out["venue"], "Arena MRV")
+        self.assertEqual(out["venue_location"], "Belo Horizonte, Brazil")
+        node = seo_pages.match_jsonld(out, BASE)
+        self.assertEqual(node["location"]["name"], "Arena MRV")
+        self.assertEqual(node["location"]["address"],
+                         "Belo Horizonte, Brazil")
+
+    def test_atletico_mineiro_legal_name_spelling_same_venue(self):
+        match = dict(HISTORY_MATCH, home="Atlético Mineiro",
+                     away="Vasco da Gama")
+        out = server._enrich_match_venue(match)
+        self.assertEqual(out["venue"], "Arena MRV")
+        self.assertEqual(out["venue_location"], "Belo Horizonte, Brazil")
+
+    def test_static_fallback_never_overrides_canonical_row(self):
+        store = CanonicalStore(self.db, backend="sqlite")
+        store.ensure_entity(
+            "team", "Atlético Mineiro",
+            {"venue": "Test Stadium", "venue_location": "Test City",
+             "aliases": ["Atlético-MG"], "source": "thesportsdb"},
+            entity_id="team:atletico-mineiro-test")
+        server._VENUE_MAP.update(at=0.0, map={})
+        match = dict(HISTORY_MATCH, home="Atlético-MG",
+                     away="Vasco da Gama")
+        out = server._enrich_match_venue(match)
+        self.assertEqual(out["venue"], "Test Stadium")
+        self.assertEqual(out["venue_location"], "Test City")
+
 
 if __name__ == "__main__":
     unittest.main()

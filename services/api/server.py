@@ -126,6 +126,18 @@ def _enrich_match_logos(items):
 # copied before any change so the shared SEO context is never mutated.
 # The map rebuilds at most once an hour; any store failure leaves the
 # match untouched.
+# Static venue fallback (audit cycle 101, 2026-12-01): clubs whose
+# identity the weekly TheSportsDB sync provably cannot resolve, so no
+# canonical row ever exists for them in a fresh store and the venue map
+# stays empty for them. Values are the provider's own fields from the
+# verified lookupteam payload (idTeam 134299; see
+# audit/fix_atletico_mg_canonical.py) — nothing invented. Store data
+# always wins: static entries fill ONLY keys the store did not provide.
+_KNOWN_VENUES={
+ 'Atlético-MG':{'venue':'Arena MRV','venue_location':'Belo Horizonte, Brazil'},
+ 'Atlético Mineiro':{'venue':'Arena MRV','venue_location':'Belo Horizonte, Brazil'},
+ 'Clube Atlético Mineiro':{'venue':'Arena MRV','venue_location':'Belo Horizonte, Brazil'},
+}
 _VENUE_MAP={'at':0.0,'map':{}}
 def _team_venue_map():
  now=time.time()
@@ -143,6 +155,8 @@ def _team_venue_map():
      if name:venues.setdefault(_badge_key(name),entry)
    offset+=len(page)
    if not page or offset>=total:break
+  for _name,_entry in _KNOWN_VENUES.items():
+   venues.setdefault(_badge_key(_name),_entry)
   if venues:_VENUE_MAP.update(at=now,map=venues)
   return venues
  except Exception:
