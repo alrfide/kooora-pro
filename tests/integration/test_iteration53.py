@@ -91,6 +91,39 @@ class TheSportsDbParsingTests(unittest.TestCase):
         staff = {'player': [{'strPlayer': 'A Coach', 'strPosition': 'Manager', 'strTeam': 'Arsenal'}]}
         self.assertEqual(thesportsdb.parse_players(staff), [])
 
+    def test_players_cross_sport_guard(self):
+        # Audit cycle 95: Latavious Williams (Basketball, Center) was
+        # filed as an Al Ittihad footballer because the stored team id
+        # was the basketball club's. A roster payload stating any sport
+        # other than Soccer must yield no players.
+        poison = {'player': [
+            {'strPlayer': 'Latavious Williams', 'strSport': 'Basketball',
+             'strGender': 'Male', 'strPosition': 'Center',
+             'strTeam': 'Al Ittihad', 'idPlayer': '34395771'},
+            {'strPlayer': 'A Netballer', 'strSport': 'Netball',
+             'strGender': 'Female', 'strPosition': 'GA',
+             'strTeam': 'Nottingham Forest', 'idPlayer': '14860001'},
+        ]}
+        self.assertEqual(thesportsdb.parse_players(poison), [])
+
+    def test_players_soccer_and_sportless_kept(self):
+        # Only an explicit non-soccer sport drops a player: a Soccer
+        # player is kept, and a payload without strSport (the Arsenal
+        # fixture shape) is kept as before.
+        mixed = {'player': [
+            {'strPlayer': 'A Striker', 'strSport': 'Soccer',
+             'strPosition': 'Forward', 'strTeam': 'Arsenal',
+             'idPlayer': '1'},
+            {'strPlayer': 'No Sport Field', 'strPosition': 'Midfielder',
+             'strTeam': 'Arsenal', 'idPlayer': '2'},
+            {'strPlayer': 'A Keeper', 'strSport': 'soccer',
+             'strPosition': 'Goalkeeper', 'strTeam': 'Arsenal',
+             'idPlayer': '3'},
+        ]}
+        kept = thesportsdb.parse_players(mixed)
+        self.assertEqual([p['name'] for p in kept],
+                         ['A Striker', 'No Sport Field', 'A Keeper'])
+
 
 class MergeTests(unittest.TestCase):
     def test_priority_and_attribution(self):

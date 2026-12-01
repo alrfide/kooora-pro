@@ -140,11 +140,24 @@ def parse_team(payload: Any, requested_name: str | None = None) -> dict | None:
 
 
 def parse_players(payload: Any) -> list[dict]:
-    """Parse a lookup_all_players payload into squad/bio records."""
+    """Parse a lookup_all_players payload into squad/bio records.
+
+    Cross-sport guard (audit cycle 95, 2026-12-01): a roster fetched
+    for a wrong-sport team id used to file its players under the
+    football club — Latavious Williams (Basketball, Center) was stored
+    as an Al Ittihad footballer because the stored team id was the
+    basketball club's (151922). Any player whose payload states a
+    sport other than Soccer is dropped here, before filing. A missing
+    strSport is kept (older payloads/fixtures carry none) — only an
+    explicit non-soccer sport is evidence of poison.
+    """
     players = []
     for item in (payload or {}).get('player') or []:
         name = str(item.get('strPlayer') or '').strip()
         position = item.get('strPosition')
+        sport = item.get('strSport')
+        if sport and str(sport).casefold() != 'soccer':
+            continue
         if not name or (position and position.casefold() in STAFF_POSITIONS):
             continue
         players.append({
