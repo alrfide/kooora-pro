@@ -1091,7 +1091,7 @@ class Handler(SimpleHTTPRequestHandler):
    date_from=q.get('from',[None])[0]; date_to=q.get('to',[None])[0]
    if status:items=[m for m in items if str(m.get('status','')).upper()==status.upper()]
    if league:items=[m for m in items if m.get('league')==league]
-   if search:items=[m for m in items if search.casefold() in (m.get('home','')+' '+m.get('away','')+' '+m.get('league','')).casefold()]
+   if search:items=[m for m in items if fold_accents(search) in fold_accents(m.get('home','')+' '+m.get('away','')+' '+m.get('league',''))]
    if date_from:items=[m for m in items if (m.get('kickoff') or '')[:10]>=date_from]
    if date_to:items=[m for m in items if (m.get('kickoff') or '')[:10]<=date_to]
    items.sort(key=lambda m:(m.get('kickoff') or '',str(m.get('id',''))))
@@ -1193,7 +1193,7 @@ class Handler(SimpleHTTPRequestHandler):
    from services.api.scouting import ScoutingEngine
    try:
     position=q.get('position',[''])[0].strip().casefold()
-    search=q.get('q',[''])[0].strip().casefold()
+    search=fold_accents(q.get('q',[''])[0].strip())
     limit=max(1,min(100,int(q.get('limit',['50'])[0])))
     # Neon quota guard (audit cycle 30): profiles() scans the whole
     # store per call (canonical catalogue + derived lineups/events);
@@ -1203,7 +1203,7 @@ class Handler(SimpleHTTPRequestHandler):
     if isinstance(_sch,dict):return self.send_json(_sch)
     engine=ScoutingEngine(CANONICAL_DB); items=engine.profiles()
     if position:items=[x for x in items if x['position_group']==position]
-    if search:items=[x for x in items if search in x['player'].casefold()]
+    if search:items=[x for x in items if search in fold_accents(x['player'])]
     source=('derived-from-stored-lineups-and-events' if items and items[0].get('identity')=='derived-from-stored-lineups'
             else 'canonical-player-attributes-and-linked-statistics')
     result={'items':items[:limit],'count':len(items),'source':source}
@@ -1451,16 +1451,28 @@ class Handler(SimpleHTTPRequestHandler):
    items=[{'id':x['id'],'name':x['display_name'],'country':x['attributes'].get('country',''),'kind':'canonical','updated_at':x['updated_at']} for x in canonical]
    if entity_type=='team':
     with connect() as c: legacy=[dict(r) for r in c.execute('SELECT id,name,country FROM teams WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+query+'%',limit))]
+    if not legacy:
+     # Accent-insensitive fallback (cycle 83): SQL LIKE cannot fold
+     # accents, so scan the small catalogue table in Python.
+     _folded=fold_accents(query)
+     with connect() as c: _catalog=[dict(r) for r in c.execute('SELECT id,name,country FROM teams ORDER BY name')]
+     legacy=[r for r in _catalog if _folded in fold_accents(r['name'])][:limit]
     seen={x['id'] for x in items};items.extend({**x,'kind':'match-catalog'} for x in legacy if x['id'] not in seen)
    elif entity_type=='league':
     with connect() as c: legacy=[dict(r) for r in c.execute('SELECT id,name,country FROM leagues WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+query+'%',limit))]
+    if not legacy:
+     # Accent-insensitive fallback (cycle 83): SQL LIKE cannot fold
+     # accents, so scan the small catalogue table in Python.
+     _folded=fold_accents(query)
+     with connect() as c: _catalog=[dict(r) for r in c.execute('SELECT id,name,country FROM leagues ORDER BY name')]
+     legacy=[r for r in _catalog if _folded in fold_accents(r['name'])][:limit]
     seen={x['id'] for x in items};items.extend({**x,'kind':'match-catalog'} for x in legacy if x['id'] not in seen)
    elif entity_type=='player' and total==0:
     # Phase 5: no canonical player entities — fall back to profiles
     # derived from stored lineups/events (honest fields only).
     from services.api.derived_players import derived_player_profiles
     derived=[p for p in derived_player_profiles(store)
-             if not query or query.casefold() in str(p['player']).casefold()]
+             if not query or fold_accents(query) in fold_accents(str(p['player']))]
     total=len(derived)
     items=[{'id':p['player_id'],'name':p['player'],'country':'','kind':'derived-from-stored-lineups',
             'team':p['team'],'position':p['position'],'appearances':p['appearances'],
