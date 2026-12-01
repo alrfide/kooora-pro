@@ -4,8 +4,9 @@
 # ============================================================
 # يُستخدم كنقطة دخول لصورة infra/docker/Dockerfile.free على المنصات المجانية
 # (Northflank Sandbox أساساً، وRender Free احتياطياً). يقوم بـ:
-#   (أ) مزامنة ESPN أولى عند بدء فارغ — قبل تشغيل الخادم، حتى لا
-#       تُزرع مباريات Demo في مخزن فارغ (init_db يزرعها عند الفراغ).
+#   (أ) مزامنة ESPN أولى عند بدء فارغ — في الخلفية بعد إقلاع الخادم،
+#       حتى يستمع الخادم على المنفذ فوراً (المنصة تقتل الحاوية التي
+#       تتأخر عن الاستجابة)؛ وتُحذف صفوف Demo بعد نجاحها.
 #   (ب) تشغيل عامل توصيل Web Push في الخلفية إن وُجدت مفاتيح VAPID.
 #   (ج) حلقة صيانة داخل العملية (Phase 2 — ميزانية ESPN مخفّضة):
 #       أول مرور في الخلفية: بعد نفس قصير لإقلاع الخادم، يُستورد
@@ -66,17 +67,50 @@ if [ "$POSTGRES_MODE" -eq 1 ]; then
 fi
 
 if [ "$NON_DEMO" -eq 0 ]; then
-  log "مخزن فارغ — بدء المزامنة الأولى من ESPN (كل البطولات المفعّلة)…"
-  if python3 services/workers/sync_espn.py; then
-    log "اكتملت المزامنة الأولى."
-  else
-    log "تحذير: فشلت المزامنة الأولى — سيخدم الخادم بيانات Demo الموسومة وستعيد الحلقة المحاولة."
-  fi
+  # Cycle 100 (2026-12-01): the initial sync used to run in the foreground
+  # before the server started, so the container listened on $PORT only after
+  # the whole ESPN window (~60 s, longer when ESPN is slow from the host's
+  # network). Render judged the instance unhealthy before it ever served and
+  # killed it in a restart loop (server_failed nonZeroExit, deploy
+  # update_failed 15 s after build) — the site was fully down even though
+  # the code boots fine locally. The server must listen FIRST; the sync fills
+  # the store in the background, exactly like every maintenance-loop sync.
+  log "مخزن فارغ — بدء المزامنة الأولى من ESPN في الخلفية (الخادم يقلع أولاً)…"
+  (
+    if python3 services/workers/sync_espn.py; then
+      log "اكتملت المزامنة الأولى."
+      # init_db seeds DEMO rows into an empty store whichever process opens
+      # it first; once real fixtures have landed, drop them so a cold boot
+      # never keeps demo fixtures alongside real ones.
+      DATABASE_PATH="$DATABASE_PATH" python3 -c '
+import os, sqlite3
+p = os.environ["DATABASE_PATH"]
+c = sqlite3.connect(p)
+real = c.execute("SELECT COUNT(*) FROM matches WHERE source <> ?", ("demo",)).fetchone()[0]
+if real > 0:
+    c.execute("DELETE FROM events WHERE match_id IN (SELECT id FROM matches WHERE source = ?)", ("demo",))
+    c.execute("DELETE FROM matches WHERE source = ?", ("demo",))
+    c.commit()
+print("demo cleanup: real matches=%d" % real)
+' || true
+    else
+      log "تحذير: فشلت المزامنة الأولى — سيخدم الخادم بيانات Demo الموسومة وستعيد الحلقة المحاولة."
+    fi
+  ) &
 else
   log "مخزن موجود ($NON_DEMO مباراة حقيقية) — تخطّي المزامنة الأولى."
 fi
 
 # --- (ج) حلقة الصيانة: مرور أول في الخلفية، ثم إيقاعات متدرجة ----
+# Create the store schema NOW (fast, local, idempotent) so the background
+# workers below never race the server's init_db on an empty store: the push
+# worker queries `notifications` at startup and used to crash with
+# "no such table" when the server had not created the tables yet (the old
+# foreground boot sync used to create them first). Cycle 100.
+# Append services/api to sys.path — never prepend/PYTHONPATH it: the repo's
+# own services/api/http package would shadow stdlib http and break
+# `import http.client` (same trap sync_espn.py documents).
+python3 -c 'import sys; sys.path.append("services/api"); import server; server.init_db()' || true
 (
   # First pass (background — never blocks the server). Ordering and
   # pacing are load-bearing on the free instance (gap fix, Phases 2+3
