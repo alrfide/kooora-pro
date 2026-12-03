@@ -1179,7 +1179,29 @@ class Handler(SimpleHTTPRequestHandler):
       results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
      elif entity_kind=='player':
       from services.api.derived_players import derived_player_id, derived_player_profiles
-      derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if fold_accents(term) in fold_accents(p['player'])]
+      # Audit cycle 130: a cold player search re-derived ALL player
+      # profiles from the stored lineups on every call (a full Python
+      # scan of every persisted summary -- ~5 s live -- and once per
+      # Latin expansion of an Arabic query, ~10 s). The derivation
+      # changes only when new summaries are saved, so cache the full
+      # list for INTELLIGENCE_TTL (300 s, the established TTL for
+      # derived intelligence data); each call still filters its own
+      # copy, so the cached list is never mutated. The cache key
+      # carries the (count, max last_seen_at) fingerprint of the espn
+      # lineup/event records the derivation reads, so a new or
+      # refreshed record -- from this process or a sync worker in
+      # another one -- invalidates it at once instead of waiting out
+      # the TTL. Search results are not a live-scores surface, so a
+      # few minutes of staleness is acceptable -- the 30 s response
+      # cache already permits it.
+      _store = CanonicalStore(CANONICAL_DB)
+      _fingerprint = _store.source_records_fingerprint("espn", ("lineup", "event"))
+      _derived_key = "search:derived-players:%d:%d" % _fingerprint
+      _all_derived = APP_CACHE.get(_derived_key)
+      if _all_derived is None:
+       _all_derived = derived_player_profiles(_store)
+       APP_CACHE.set(_derived_key, _all_derived, INTELLIGENCE_TTL)
+      derived = [p for p in _all_derived if fold_accents(term) in fold_accents(p['player'])]
       # Audit cycle 120: players known only from stored goal events
       # (OpenLigaDB / football-json scorers) have no ESPN records, so
       # the derivation above misses them and search could not find the

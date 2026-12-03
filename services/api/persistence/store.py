@@ -483,6 +483,27 @@ class CanonicalStore:
             rows=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics' ORDER BY last_seen_at").fetchall()
             return [dict(row) for row in rows]
 
+    def source_records_fingerprint(self, source: str, entity_types) -> tuple[int, int]:
+        """(count, max last_seen_at) of one source's records of given types.
+
+        Audit cycle 130: the search fallback caches the derived-player
+        list; this fingerprint keys that cache, so any new or refreshed
+        lineup/event record invalidates it -- in this process and in any
+        other process writing the same store (sync workers run as
+        separate processes). ``record_source`` always bumps last_seen_at
+        on upsert, so the max catches payload updates too, not just
+        inserts. Served by the UNIQUE (source, entity_type, external_id)
+        index, so the aggregate is cheap.
+        """
+        types = tuple(entity_types)
+        marks = ",".join("?" for _ in types)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS n, COALESCE(MAX(last_seen_at),0) AS latest "
+                f"FROM source_record WHERE source=? AND entity_type IN ({marks})",
+                (source, *types)).fetchone()
+        return (int(row["n"]), int(row["latest"]))
+
     def source_records(self, source: str, entity_type: str, limit: int = 20000) -> list[dict]:
         """Return parsed payloads of one source + entity type (Phase 2:
         player-data aggregation reads espn event/lineup records)."""
