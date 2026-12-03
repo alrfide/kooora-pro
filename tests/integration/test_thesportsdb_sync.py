@@ -457,5 +457,72 @@ class FetchTeamRetryTests(unittest.TestCase):
             ['Real Madrid CF', 'Real Madrid'])
 
 
+class SyncLimitTests(unittest.TestCase):
+    """Cycle 111: --limit counts ATTEMPTED clubs, not list positions.
+
+    Live 2026-12-03: after the 06:15Z deploy the boot metadata pass
+    landed only 4 clubs (Clermont, Hamburg, Metz, Schalke) and the
+    canonical store froze at 34 entities -- the shared free test key
+    ("123"; no THESPORTSDB_KEY is set on Render) died partway through
+    the all-at-once boot run, and the next full run is the 7-day tick,
+    so the directory stayed at 4 clubs. The fix tops the metadata up
+    incrementally (3 clubs per 30-min tick), which only works when the
+    limit counts clubs actually attempted: slicing the first N of the
+    appearance-ordered list would keep re-selecting the already-covered
+    biggest clubs and sync nothing, forever.
+    """
+
+    def setUp(self):
+        self.store = CanonicalStore(
+            Path(tempfile.mkdtemp()) / 'canonical.db', backend='sqlite')
+        self.attempted = []
+
+    def _club(self, name, team_id, count=10):
+        return {'key': team_key(name), 'count': count,
+                'variants': [{'id': team_id, 'name': name}]}
+
+    def _cover(self, name, team_id, player, player_id):
+        self.store.ensure_entity('team', name, {'source': 'thesportsdb'},
+                                 entity_id=team_id)
+        self.store.ensure_entity('player', player, {'team': name},
+                                 entity_id=player_id)
+
+    def _run(self, clubs, limit):
+        def fake_sync_club(store, club, connect=None):
+            self.attempted.append(club['variants'][0]['name'])
+            return {'team': club['variants'][0]['name'],
+                    'status': 'succeeded', 'players': 1}
+
+        with mock.patch.object(sync, 'sync_club', fake_sync_club), \
+             mock.patch.object(sync.time, 'sleep', lambda *a: None):
+            return sync.run_clubs(self.store, clubs, limit=limit,
+                                  skip_existing=True, connect=None)
+
+    def test_limit_counts_attempted_not_positions(self):
+        self._cover('Arsenal', 'team:arsenal', 'Bukayo Saka', 'player:saka')
+        self._cover('Chelsea', 'team:chelsea', 'Cole Palmer', 'player:palmer')
+        clubs = [self._club('Arsenal', 'team:arsenal', 140),
+                 self._club('Chelsea', 'team:chelsea', 130),
+                 self._club('Real Madrid', 'team:real-madrid', 120),
+                 self._club('Liverpool', 'team:liverpool', 110),
+                 self._club('Manchester City', 'team:man-city', 100)]
+        report = self._run(clubs, limit=2)
+        # The two covered clubs are skipped, then the NEXT TWO uncovered
+        # clubs are attempted -- the limit did not burn on the skips.
+        self.assertEqual(self.attempted, ['Real Madrid', 'Liverpool'])
+        self.assertEqual(report['succeeded'], 2)
+        self.assertEqual(report['skipped'], 2)
+        self.assertEqual(report['teams'], 4)
+
+    def test_limit_zero_attempts_everything_uncovered(self):
+        clubs = [self._club('Real Madrid', 'team:real-madrid', 120),
+                 self._club('Liverpool', 'team:liverpool', 110),
+                 self._club('Manchester City', 'team:man-city', 100)]
+        report = self._run(clubs, limit=0)
+        self.assertEqual(self.attempted,
+                         ['Real Madrid', 'Liverpool', 'Manchester City'])
+        self.assertEqual(report['succeeded'], 3)
+
+
 if __name__ == '__main__':
     unittest.main()

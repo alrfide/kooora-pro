@@ -150,6 +150,18 @@ python3 -c 'import sys; sys.path.append("services/api"); import server; server.i
     # 15-day window is no longer re-fetched on this cadence.
     nice -n 10 python3 services/workers/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
+    # Cycle 111 (2026-12-03): incremental metadata top-up, 3 clubs per
+    # tick. The boot pass runs the full metadata sync at once, but the
+    # shared free TheSportsDB test key died partway through it after
+    # the 06:15Z deploy (only 4 clubs landed, canonical froze at 34
+    # entities, /api/hub/teams showed 4 clubs) and the next full run
+    # is the 7-day batch -- too slow to heal. Three clubs per tick
+    # (skip-existing, so only uncovered clubs cost quota) converges
+    # the directory within ~2 days without re-creating the boot
+    # burst. Postgres mode: Actions own the metadata sync -- skip.
+    if [ "$POSTGRES_MODE" -eq 0 ]; then
+      nice -n 10 python3 services/workers/sync_thesportsdb.py --limit 3 >/dev/null 2>&1 || true
+    fi
     # Every 6 h (12 ticks): full ESPN window, 7 days back (15 x 22 =
     # 330 calls) + OpenLigaDB. Cycle 102: back 7, not the old default
     # back 3, so a post-restart refill reaches clubs whose last match

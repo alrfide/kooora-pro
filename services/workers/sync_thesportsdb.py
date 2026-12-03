@@ -164,6 +164,40 @@ def sync_club(store: CanonicalStore, club: dict, connect=None) -> dict:
     return {'team': first['name'], 'status': 'not_found', 'players': 0}
 
 
+def run_clubs(store: CanonicalStore, clubs: list[dict], limit: int = 0,
+              skip_existing: bool = True, connect=None) -> dict:
+    """Sync clubs in order, honouring skip-existing and the limit.
+
+    Daily audit cycle 111: --limit counts ATTEMPTED clubs (ones
+    actually synced), not positions in the appearance-ordered list. A
+    small per-tick batch must keep reaching uncovered clubs after the
+    biggest clubs are covered: slicing the first N would keep
+    re-selecting the already-covered head of the list and sync nothing,
+    forever. limit=0 means no cap (the boot first pass and the 7-day
+    batch). Returns the same report dict main() used to build inline.
+    """
+    covered_keys = covered_team_keys(store) if skip_existing else set()
+    team_ids = existing_team_entity_ids(store) if skip_existing else set()
+    results = []
+    attempted = 0
+    for club in clubs:
+        if skip_existing and club_is_covered(club, covered_keys, team_ids):
+            results.append({'team': club['variants'][0]['name'],
+                            'status': 'skipped_existing', 'players': 0})
+            continue
+        if limit and attempted >= limit:
+            break
+        if attempted:
+            time.sleep(0.35)
+        attempted += 1
+        results.append(sync_club(store, club, connect))
+    return {'source': 'thesportsdb', 'teams': len(results),
+            'succeeded': sum(1 for r in results if r['status'] == 'succeeded'),
+            'skipped': sum(1 for r in results if r['status'] == 'skipped_existing'),
+            'players': sum(r.get('players', 0) for r in results),
+            'results': results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database', default=os.getenv('DATABASE_PATH', str(ROOT / 'database' / 'kooora.db')))
@@ -197,30 +231,14 @@ def main():
             if name not in present:
                 clubs.append({'key': team_key(name), 'count': 0, 'variants': [
                     {'id': 'team:' + name.lower().replace(' ', '-'), 'name': name}]})
-    if args.limit:
-        clubs = clubs[:args.limit]
-
+    # Cycle 111: --limit now counts attempted clubs inside run_clubs
+    # (slicing here would burn the limit on already-covered clubs at
+    # the head of the appearance-ordered list); no slicing here.
     store = CanonicalStore(Path(args.canonical_database))
     # Explicit --teams requests are deliberate: they always sync.
     skip_existing = not args.teams and not args.force
-    covered_keys = covered_team_keys(store) if skip_existing else set()
-    team_ids = existing_team_entity_ids(store) if skip_existing else set()
-    results = []
-    attempted = 0
-    for club in clubs:
-        if skip_existing and club_is_covered(club, covered_keys, team_ids):
-            results.append({'team': club['variants'][0]['name'],
-                            'status': 'skipped_existing', 'players': 0})
-            continue
-        if attempted:
-            time.sleep(0.35)
-        attempted += 1
-        results.append(sync_club(store, club, server.connect))
-    report = {'source': 'thesportsdb', 'teams': len(results),
-              'succeeded': sum(1 for r in results if r['status'] == 'succeeded'),
-              'skipped': sum(1 for r in results if r['status'] == 'skipped_existing'),
-              'players': sum(r.get('players', 0) for r in results),
-              'results': results}
+    report = run_clubs(store, clubs, limit=args.limit,
+                       skip_existing=skip_existing, connect=server.connect)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if (report['succeeded'] or report['skipped']) else 2
 

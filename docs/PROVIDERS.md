@@ -128,6 +128,7 @@ deployment loop (`infra/docker/start-free.sh`) splits the cadence:
 | OpenLigaDB | 2 season files | 2 | every 6 h (+ first pass) | ~8 |
 | football.json | 20 static files | 20 | first pass after boot | ~20 |
 | TheSportsDB | per-club batch | ~2/club | every 7 days | — |
+| TheSportsDB top-up | 3 clubs/tick | ~6–9 | every 30 min (sqlite mode) | ≤ ~432 while converging, 0 at steady state |
 
 **Scheduled ESPN total ≈ 3,432 calls/day — an ~85% cut.** The 7-day-back
 window (cycle 102, 2026-12-03) exists so a container restart — which wipes
@@ -135,7 +136,13 @@ the ephemeral sqlite store — restores club squads (derived from persisted
 ESPN lineups) for every club that played within the last week, instead of
 only the last 3 days: after the Dec-2 restart Inter and PSG showed empty
 squads because their last matches were 4+ days back. The boot first pass
-fetches the same 7-day window before the player-enrichment pass. Live-day
+fetches the same 7-day window before the player-enrichment pass. The
+metadata top-up (cycle 111, 2026-12-03) exists for the same restart
+reason: the boot metadata run fires all clubs at once on the shared
+free TheSportsDB test key and dies partway (after the 06:15Z deploy it
+landed 4 clubs and the canonical store froze at 34 entities), so 3
+clubs per 30-min tick -- skip-existing, `--limit` counting attempted
+clubs only -- converge the directory without re-creating the burst. Live-day
 freshness does not depend on the loop: the gateway's own
 stale-while-revalidate refresh serves `/api/matches` and is bounded
 by traffic, and finished days (immutable) are never re-fetched by

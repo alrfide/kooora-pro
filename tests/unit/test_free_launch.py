@@ -148,5 +148,65 @@ class FreeLaunchSevenDayWindowTests(unittest.TestCase):
         self.assertNotIn("sync_espn.py --days-back 7", _six_hour_block(old_six))
 
 
+def _thirty_min_tick_block(text: str) -> str:
+    """The 30-min tick body (sleep 1800 … the 6 h block) of start-free.sh."""
+    m = re.search(r"sleep 1800\n(.*?)# Every 6 h", text, re.DOTALL)
+    return m.group(1) if m else ""
+
+
+class FreeLaunchMetadataTopUpTests(unittest.TestCase):
+    """Cycle 111: the metadata sync tops up incrementally each tick.
+
+    Live 2026-12-03: after the 06:15Z deploy the boot metadata pass
+    landed only 4 clubs and the canonical store froze at 34 entities
+    (the shared free test key died partway through the all-at-once boot
+    run; the next full run is the 7-day tick), so /api/hub/teams showed
+    4 clubs. A small batch (3 clubs) every 30 min -- skip-existing, so
+    only uncovered clubs cost quota -- converges the directory within
+    ~2 days instead of waiting for the next boot or the 7-day batch,
+    and a burst that small cannot trip the key the way the full run
+    does. The boot first pass keeps its full (unlimited) run.
+    """
+
+    def test_thirty_min_tick_tops_up_metadata_in_small_batches(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _thirty_min_tick_block(text)
+        self.assertIn("services/workers/sync_thesportsdb.py --limit 3", block,
+                      "30-min tick must top up metadata a few clubs at a time (cycle 111)")
+
+    def test_metadata_top_up_batch_stays_small(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _thirty_min_tick_block(text)
+        m = re.search(r"sync_thesportsdb\.py --limit (\d+)", block)
+        self.assertIsNotNone(m, "tick must carry an explicit --limit")
+        self.assertLessEqual(int(m.group(1)), 5,
+                             "top-up batch must stay small or it re-creates the boot burst")
+
+    def test_metadata_top_up_skipped_in_postgres_mode(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _thirty_min_tick_block(text)
+        self.assertIn('POSTGRES_MODE', block,
+                      "in Postgres mode Actions own the metadata sync; the tick top-up must not run there")
+
+    def test_boot_first_pass_still_runs_full_metadata_sync(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _first_pass_block(text)
+        self.assertIn("services/workers/sync_thesportsdb.py", block,
+                      "boot first pass must keep its full metadata run (cycle 111)")
+        self.assertNotIn("sync_thesportsdb.py --limit", block,
+                         "the boot run must not be capped -- the tick is the incremental path")
+
+    def test_predicate_rejects_old_tick(self):
+        old_tick = (
+            '    sleep 1800\n'
+            '    TICK=$((TICK+1))\n'
+            '    nice -n 10 python3 services/workers/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true\n'
+            '    nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true\n'
+            '    # Every 6 h (12 ticks): full ESPN window, 7 days back (15 x 22 =\n'
+        )
+        self.assertNotIn("sync_thesportsdb.py --limit",
+                         _thirty_min_tick_block(old_tick))
+
+
 if __name__ == "__main__":
     unittest.main()
