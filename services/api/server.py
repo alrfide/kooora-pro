@@ -457,6 +457,58 @@ def init_db():
   ensure_user_premium_columns(c)
   if c.execute('SELECT COUNT(*) FROM matches').fetchone()[0]==0:
    for m in DEMO: save_match(c,m,'demo')
+def _record_event_id(match_id, event, ordinal):
+    """Stable id for a record-carried event without a provider id."""
+    def slug(value):
+        return re.sub(r'[^0-9a-z]+', '-', str(value or '').strip().lower()).strip('-') or 'x'
+    minute = event.get('minute')
+    minute = str(minute).strip() if minute is not None else '0'
+    return (f"{match_id}:record-event:{slug(minute)}:{slug(event.get('type'))}:"
+            f"{slug(event.get('team'))}:{slug(event.get('player'))}:{ordinal}")
+
+def _persist_record_events(c, m, source):
+    """Persist goal events carried on the match record itself.
+
+    Audit cycle 120: OpenLigaDB and football-json records carry real
+    goal events (scorer + minute), and merge_match already unions them
+    into the canonical payload — but save_match only stored the match
+    row, never the events table. The centre timeline, top scorers /
+    assists and the player rankings all read the events table, which
+    was fed solely by ESPN summary ingestion; Bundesliga matches are
+    OpenLigaDB-sourced, so their scorers were invisible everywhere
+    (player rankings for ger.1 read 0 even with season=all, and a
+    stored Bundesliga centre showed an empty timeline). ESPN
+    scoreboard records carry events: [] so this is a no-op for them.
+    Each event source is refreshed only from its own records, so ESPN
+    summary rows (source 'espn') and manual rows are never touched;
+    a re-save deletes then re-inserts the same stable ids, so the
+    operation is idempotent and a corrected goal list drops stale rows.
+    """
+    events = [e for e in (m.get('events') or []) if isinstance(e, dict)]
+    events = [e for e in events
+              if str(e.get('player') or '').strip()
+              and str(e.get('type') or '').strip()]
+    if not events:
+        return
+    match_id = str(m['id'])
+    by_source = {}
+    for e in events:
+        by_source.setdefault(str(e.get('source') or source), []).append(e)
+    for ev_source, rows in by_source.items():
+        c.execute('DELETE FROM events WHERE match_id=? AND source=?', (match_id, ev_source))
+        seen = {}
+        for e in rows:
+            kind = str(e.get('type') or '').strip().lower().replace(' ', '_')
+            sig = (e.get('minute'), kind,
+                   str(e.get('team') or '').strip().lower(),
+                   str(e.get('player') or '').strip().lower())
+            ordinal = seen.get(sig, 0)
+            seen[sig] = ordinal + 1
+            eid = str(e.get('id') or '') or _record_event_id(match_id, e, ordinal)
+            c.execute('INSERT OR REPLACE INTO events(id,match_id,minute,type,detail,team,player,source) VALUES(?,?,?,?,?,?,?,?)',
+                      (eid, match_id, e.get('minute'), kind, e.get('detail'),
+                       e.get('team'), e.get('player'), ev_source))
+
 def save_match(c,m,source):
  # Throttled invalidation: clearing on every write defeated the cache
  # outright (see SEO_CONTEXT_TTL note above). At most one clear per
@@ -468,6 +520,7 @@ def save_match(c,m,source):
  c.execute('INSERT OR IGNORE INTO leagues VALUES(?,?,?)',(lid,m.get('league','Unknown'),m.get('country','')))
  c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(hid,m['home'],m.get('country',''))); c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(aid,m['away'],m.get('country','')))
  c.execute('''INSERT INTO matches VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET league_id=excluded.league_id,home_id=excluded.home_id,away_id=excluded.away_id,kickoff=excluded.kickoff,status=excluded.status,minute=excluded.minute,home_score=excluded.home_score,away_score=excluded.away_score,source=excluded.source,updated_at=excluded.updated_at,payload=excluded.payload''', (str(m['id']),lid,hid,aid,m.get('kickoff'),m.get('status','NS'),m.get('minute'),m.get('home_score'),m.get('away_score'),source,int(time.time()),json.dumps(m,ensure_ascii=False)))
+ _persist_record_events(c, m, source)
 def verify_password(password, encoded_hash=None):
  # Format: pbkdf2_sha256$iterations$salt_hex$digest_hex
  try:

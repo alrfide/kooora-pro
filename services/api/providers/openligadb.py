@@ -79,6 +79,13 @@ def parse_matches(payload: Any, shortcut: str = 'bl1') -> list[dict]:
         # Goal records are only trusted once the match is finished:
         # OpenLigaDB can carry in-progress goals while matchIsFinished
         # is still false, and we never publish an unverified state.
+        # Audit cycle 120: the event type uses the canonical lowercase
+        # vocabulary ('goal' / 'penalty_goal' / 'own_goal', as ESPN's
+        # parse_summary does) — the old 'GOAL' for every goal credited
+        # own goals to the wrong player (live proof, match 83156:
+        # Vagnoman 52' for Stuttgart, then 57' own goal for Bayern).
+        # Each goal also carries its stable provider id so save_match
+        # can persist it into the events table idempotently.
         for goal in sorted((item.get('goals') or []) if finished else [],
                            key=lambda g: g.get('matchMinute') or 0):
             scorer = str(goal.get('goalGetterName') or '').strip()
@@ -88,9 +95,18 @@ def parse_matches(payload: Any, shortcut: str = 'bl1') -> list[dict]:
             prev1, prev2 = max(prev1, s1), max(prev2, s2)
             if not scorer:
                 continue
-            events.append({'minute': goal.get('matchMinute'), 'type': 'GOAL',
-                           'detail': 'Goal', 'team': team,
-                           'player': scorer, 'source': SOURCE})
+            if goal.get('isOwnGoal'):
+                kind, detail = 'own_goal', 'Own goal'
+            elif goal.get('isPenalty'):
+                kind, detail = 'penalty_goal', 'Penalty goal'
+            else:
+                kind, detail = 'goal', 'Goal'
+            event = {'minute': goal.get('matchMinute'), 'type': kind,
+                     'detail': detail, 'team': team,
+                     'player': scorer, 'source': SOURCE}
+            if goal.get('goalID') is not None:
+                event['id'] = f'openligadb-goal-{goal.get("goalID")}'
+            events.append(event)
         records.append({
             'id': f'openligadb-{item.get("matchID")}',
             'home': home, 'away': away,

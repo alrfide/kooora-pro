@@ -174,12 +174,17 @@ def _parse_goals(item: dict, home: str, away: str) -> list[dict]:
             scorer = str(goal.get('name') or '').strip()
             if not scorer:
                 continue
-            detail = 'Goal'
+            # Audit cycle 120: canonical lowercase vocabulary, as
+            # ESPN's parse_summary emits it — an own goal must never
+            # read as a scored goal once save_match persists these
+            # events into the events table (rankings/top scorers).
             if goal.get('owngoal'):
-                detail = 'Own goal'
+                kind, detail = 'own_goal', 'Own goal'
             elif goal.get('penalty'):
-                detail = 'Penalty goal'
-            events.append({'minute': goal.get('minute'), 'type': 'GOAL',
+                kind, detail = 'penalty_goal', 'Penalty goal'
+            else:
+                kind, detail = 'goal', 'Goal'
+            events.append({'minute': goal.get('minute'), 'type': kind,
                            'detail': detail, 'team': team,
                            'player': scorer, 'source': SOURCE})
     return sorted(events, key=lambda e: (e.get('minute') or 0, e['player']))
