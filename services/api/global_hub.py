@@ -56,6 +56,50 @@ class GlobalDataHub:
                 (stored_league_id, stored_league_id)).fetchall()
         return {team_key(row[0]) for row in rows}
 
+    def _team_keys(self, team_id):
+        """Canonical team keys for one hub team filter (audit cycle 119).
+
+        Resolves the filter the way team_hub.find_team resolves a hub
+        reference: the stored canonical id first, then an exact
+        team_key match on the display name or an alias, then the
+        cycle-103 subset rule (the ref's tokens a strict subset of
+        one club's tokens, unique team_key only — 'bayern' for
+        Bayern Munich, never a guess across different keys). None
+        when the value names no canonical team: the caller keeps the
+        old transfer-records-only behaviour, so an unresolvable team
+        is honestly empty instead of silently unfiltered.
+        """
+        if not team_id:
+            return None
+        ref = str(team_id).strip()
+        team = self.store.get_entity('team', ref)
+        if team is not None:
+            attrs = team.get('attributes') or {}
+            names = [team.get('display_name')]
+            names.extend(attrs.get('aliases') or [])
+            return {team_key(n) for n in names if n}
+        teams = self._all_entities('team')
+
+        def _keys(item):
+            attrs = item.get('attributes') or {}
+            names = [item.get('display_name')]
+            names.extend(attrs.get('aliases') or [])
+            return {team_key(n) for n in names if n}
+
+        wanted = team_key(ref.removeprefix('team:'))
+        exact = [it for it in teams if wanted in _keys(it)]
+        if len({team_key(it.get('display_name')) for it in exact}) == 1:
+            return _keys(exact[0])
+        ref_tokens = set(wanted.split())
+        if ref_tokens:
+            matches = [it for it in teams
+                       if ref_tokens
+                       <= set(team_key(it.get('display_name')).split())]
+            if len({team_key(m.get('display_name'))
+                    for m in matches}) == 1:
+                return _keys(matches[0])
+        return None
+
     def _ensure_league_entities(self):
         """Seed canonical league entities from the stored primary
         leagues table (audit cycle 118): /api/hub/leagues was empty
@@ -116,12 +160,31 @@ class GlobalDataHub:
                                    for n in names if n)
                     items = [it for it in items if _in_league(it)]
                 else:
+                    # Cycle 119: the transfer lookup takes the
+                    # resolved stored league id (a reviewed transfer
+                    # stores 'league:premier-league', never the raw
+                    # slug 'eng.1'), and a team filter intersects
+                    # the league filter instead of being ignored:
+                    # the player's team must be in the league AND
+                    # (be the filtered team OR carry a reviewed
+                    # transfer involving it). Without a team filter
+                    # the predicate is exactly the cycle-118 one.
                     transfer_ids = self.store.search_transfer_player_ids(
-                        team_id, league_id)
-                    items = [it for it in items
-                             if team_key((it.get('attributes') or {})
-                                         .get('team')) in keys
-                             or it['id'] in transfer_ids]
+                        team_id, _stored_league_id(league_id))
+                    team_keys = (self._team_keys(team_id)
+                                 if team_id else None)
+                    kept = []
+                    for it in items:
+                        attr_key = team_key(
+                            (it.get('attributes') or {}).get('team'))
+                        if attr_key not in keys:
+                            continue
+                        if (team_id
+                                and attr_key not in (team_keys or set())
+                                and it['id'] not in transfer_ids):
+                            continue
+                        kept.append(it)
+                    items = kept
                 total = len(items)
                 limit = max(1, min(int(limit), 100))
                 offset = max(0, int(offset))
@@ -132,7 +195,34 @@ class GlobalDataHub:
                                     'league_id': league_id}}
         items,total=self.store.search_entities(entity_type,query,limit,offset)
         if entity_type == 'player' and (team_id or league_id):
-            matching=self.store.search_transfer_player_ids(team_id,league_id)
+            matching=self.store.search_transfer_player_ids(
+                team_id, _stored_league_id(league_id))
+            # Cycle 119: derive the team filter from the player's
+            # canonical team attribute. The transfer-records-only
+            # filter was empty live (no reviewed transfers), so a
+            # team-only query answered nothing for a team that has
+            # players. Transfer records stay as a union, not a
+            # replacement. This branch runs only when no league
+            # filter is in play — with a league filter the league
+            # branch above intersects instead, and an unresolvable
+            # league keeps the old transfer-only behaviour (the
+            # cycle-118 "unknown league is honestly empty" rule).
+            team_keys = (self._team_keys(team_id)
+                         if team_id and not league_id else None)
+            if team_keys is not None:
+                items = self._all_entities(entity_type, query)
+                items = [it for it in items
+                         if team_key((it.get('attributes') or {})
+                                     .get('team')) in team_keys
+                         or it['id'] in matching]
+                total = len(items)
+                limit = max(1, min(int(limit), 100))
+                offset = max(0, int(offset))
+                return {'items': items[offset:offset + limit],
+                        'total': total, 'limit': limit, 'offset': offset,
+                        'entity_type': entity_type,
+                        'filters': {'team_id': team_id,
+                                    'league_id': league_id}}
             items=[item for item in items if item['id'] in matching]
             total=len(items)
         return {'items':items,'total':total,'limit':max(1,min(int(limit),100)),
