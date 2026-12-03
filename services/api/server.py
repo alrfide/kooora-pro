@@ -1885,7 +1885,14 @@ class Handler(SimpleHTTPRequestHandler):
    if not fixture:return self.send_json({'error':'match not found'},404)
    return self.send_json(BroadcastGuide(BROADCAST_GUIDE_PATH).for_match(fixture.get('league'),match_id,region))
   if p.path=='/api/stats/standings':
-   league=q.get('league',[''])[0].strip()
+   # Audit cycle 113 (2026-12-03): league_id is an alias for league.
+   # Sibling endpoints (/api/predictions/*, /api/hub/*) name the
+   # parameter league_id, so ?league_id=ger.1 silently fell back to
+   # the default Premier League table — the same silent-wrong-table
+   # trap cycle 49 closed for an unresolvable league value. league
+   # wins when both are present; an empty league falls back to
+   # league_id. Both branches below share this one variable.
+   league=q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()
    if espn_enabled():
     # Audit cycle 49 (2026-11-30): an unresolvable league used to fall
     # back silently to the first configured league, so
