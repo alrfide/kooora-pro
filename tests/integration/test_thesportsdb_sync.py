@@ -327,6 +327,20 @@ class SyncClubTests(unittest.TestCase):
         self.assertEqual(result['status'], 'succeeded')
         self.assertNotIn('resolved_as', result)
 
+    def test_team_entity_stores_country_and_league_from_metadata(self):
+        # Audit cycle 128: parse_team already returns country/league,
+        # but sync_team dropped them — /api/catalog/teams (and the
+        # /api/search fallback) read country from the entity
+        # attributes, so every canonical team showed country ''.
+        result = self.run_sync(lambda name: fake_meta('Inter', '108555'),
+                               lambda tid: [])
+        self.assertEqual(result['status'], 'succeeded')
+        team = self.store.get_entity('team', 'team:inter')
+        self.assertIsNotNone(team)
+        attrs = team.get('attributes') or {}
+        self.assertEqual(attrs.get('country'), 'X')
+        self.assertEqual(attrs.get('league'), 'Some League')
+
     def test_all_spellings_unresolved_is_not_found_and_stores_nothing(self):
         result = self.run_sync(lambda name: None, lambda tid: [])
         self.assertEqual(result['status'], 'not_found')

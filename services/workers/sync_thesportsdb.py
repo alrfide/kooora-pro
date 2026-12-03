@@ -113,6 +113,12 @@ def sync_team(store: CanonicalStore, team_id: str, team_name: str,
         'badge': meta['badge'], 'venue': meta['venue'],
         'venue_location': meta['venue_location'],
         'formed_year': meta['formed_year'], 'aliases': meta['aliases'],
+        # Audit cycle 128: country/league were parsed by parse_team
+        # but dropped here — /api/catalog/teams and the /api/search
+        # fallback read country from the entity attributes, so every
+        # canonical team showed country ''. Provider strings verbatim.
+        'country': meta.get('country') or '',
+        'league': meta.get('league') or '',
         'thesportsdb_id': meta['thesportsdb_id'], 'espn_id': meta['espn_id'],
         'source': 'thesportsdb'}, entity_id=team_id)
     store.record_source('thesportsdb', 'team', meta['thesportsdb_id'] or team_name,
