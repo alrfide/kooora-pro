@@ -1181,7 +1181,7 @@ class Handler(SimpleHTTPRequestHandler):
    APP_CACHE.set(cache_key,response,SEARCH_CACHE_TTL)
    return self.send_json(response)
   if p.path=='/api/matches':
-   items,source=self.matches(); status=q.get('status',[None])[0]; search=q.get('q',[''])[0].strip(); league=q.get('league',[None])[0]
+   items,source=self.matches(); status=q.get('status',[None])[0]; search=q.get('q',[''])[0].strip(); league=q.get('league',[None])[0] or q.get('league_id',[None])[0]
    date_from=q.get('from',[None])[0]; date_to=q.get('to',[None])[0]
    if status:
     # Status groups mirror the frontend's own sets (app.js
@@ -1194,7 +1194,15 @@ class Handler(SimpleHTTPRequestHandler):
     elif group in ('FINISHED','RESULTS'):items=[m for m in items if str(m.get('status','')).upper() in _FINISHED_STATUSES]
     elif group=='UPCOMING':items=[m for m in items if str(m.get('status','')).upper() not in _LIVE_STATUSES and str(m.get('status','')).upper() not in _FINISHED_STATUSES]
     else:items=[m for m in items if str(m.get('status','')).upper()==group]
-   if league:items=[m for m in items if m.get('league')==league]
+   if league:
+    # Audit cycle 114: league_id is an alias for league (same trap
+    # cycle 113 closed for standings), and the value is resolved to
+    # the canonical display name stored on matches — a slug never
+    # matched, so ?league=ger.1 silently returned zero matches.
+    # Unresolvable values keep the old exact-name comparison.
+    _slug=espn_provider.resolve_league(league)
+    if _slug:league=espn_provider.LEAGUES[_slug][0]
+    items=[m for m in items if m.get('league')==league]
    if search:items=[m for m in items if fold_accents(search) in fold_accents(m.get('home','')+' '+m.get('away','')+' '+m.get('league',''))]
    if date_from:items=[m for m in items if (m.get('kickoff') or '')[:10]>=date_from]
    if date_to:items=[m for m in items if (m.get('kickoff') or '')[:10]<=date_to]
@@ -1401,7 +1409,10 @@ class Handler(SimpleHTTPRequestHandler):
     if own_reports:
      return self.send_json({'items':own_reports[:limit],'source':'kooora-pro','provider':'kooora-pro','available':True,'reports':len(own_reports),'total':len(own_reports),'note':'League headlines require the live ESPN data provider (DATA_PROVIDER=espn); showing KOOORA PRO match reports only.'})
     return self.send_json({'items':[],'source':'unavailable','provider':None,'available':False,'note':'League news requires the live ESPN data provider (DATA_PROVIDER=espn).'})
-   league_param=q.get('league',[''])[0].strip()
+   # Audit cycle 114: league_id is an alias for league (same trap
+   # cycle 113 closed for standings); resolve_league + the 400
+   # below already handle slugs and unknown values.
+   league_param=q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()
    if league_param:
     slug=espn_provider.resolve_league(league_param)
     if not slug:return self.send_json({'error':'unknown league'},400)
@@ -1676,7 +1687,15 @@ class Handler(SimpleHTTPRequestHandler):
    from services.api.rankings import rank_players, rank_teams
    kind=q.get('type',['team'])[0].strip().lower()
    metric=q.get('metric',['points' if kind=='team' else 'goals'])[0].strip().lower()
-   league=q.get('league',[''])[0].strip()
+   league=q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()
+   # Audit cycle 114: league_id is an alias for league (same trap
+   # cycle 113 closed for standings), and the value is resolved to
+   # the canonical display name the SQL matches (l.name) — a slug
+   # matched neither l.name nor l.id ('league:bundesliga'), so
+   # ?league=ger.1 silently returned an empty ranking. Unresolvable
+   # values keep the old exact comparison.
+   _slug=espn_provider.resolve_league(league) if league else None
+   if _slug:league=espn_provider.LEAGUES[_slug][0]
    # Neon quota fix (cycle 17): both kinds read the whole matches or
    # events table per call; cache per params.
    _kk=f"int:rankings:{kind}:{metric}:{league}:{q.get('limit',[''])[0]}"
