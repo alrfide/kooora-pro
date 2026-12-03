@@ -330,6 +330,29 @@ def _search_rank(item,needle):
   else:rank=3
   best=min(best,rank)
  return best
+def _stored_league_id(value):
+ """Resolve a league slug, display name or stored id to the stored
+ league id ('league:<canonical-name>').
+
+ Audit cycle 115 (2026-12-03): the reverse of the trap cycles 113/114
+ closed for standings/matches/news/rankings, where `league_id` was the
+ ignored parameter name. On /api/predictions/* and /api/ratings/elo
+ the filter reads `league_id` only, and it is compared exactly against
+ the stored id column — so a caller passing `league=ger.1` got the
+ unfiltered all-leagues result, and a caller passing the slug as
+ `league_id=ger.1` got a silently empty result (0 predictions, null
+ metrics / 0 Elo teams). resolve_league already maps all three forms
+ (slug, display name, stored id) to one ESPN slug, and the stored id
+ is built from the canonical display name exactly as save_match builds
+ it ('league:' + name.lower().replace(' ', '-')). Unresolvable values
+ keep the old exact comparison (no new error mode).
+ """
+ if not value:
+  return None
+ slug=espn_provider.resolve_league(str(value).strip())
+ if slug:
+  return 'league:'+espn_provider.LEAGUES[slug][0].lower().replace(' ','-')
+ return str(value).strip()
 def public_base_url(host=None,forwarded_proto=None):
  """Resolve the public base URL for canonical / sitemap / robots links.
 
@@ -1629,7 +1652,13 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path in {'/api/predictions/match','/api/predictions/evaluate','/api/predictions/compare'}:
    from services.api.predictions import predict_match, evaluate_walk_forward, evaluate_models
    try:
-    league_id=q.get('league_id',[None])[0] or None
+    # Audit cycle 115: `league` is an alias for `league_id` (`league`
+    # wins when both are present; empty falls back), and the value is
+    # resolved to the stored id via _stored_league_id — the reverse of
+    # the cycle-113/114 trap, where this filter silently ignored
+    # `league` and slugs matched no stored row.
+    _league_param=(q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()) or None
+    league_id=_stored_league_id(_league_param) if _league_param else None
     with connect() as c:
      history=[dict(r) for r in c.execute("""SELECT id,league_id,home_id,away_id,kickoff,status,home_score,away_score,source
        FROM matches WHERE lower(source)<>'demo' ORDER BY kickoff,id""")]
@@ -1795,7 +1824,10 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json(profile)
   if p.path=='/api/ratings/elo':
    from services.api.elo import compute_elo, predict_elo
-   league_id=q.get('league_id',[None])[0] or None
+   # Audit cycle 115: same alias + stored-id resolution as the
+   # predictions handlers above (reverse of the cycle-113/114 trap).
+   _league_param=(q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()) or None
+   league_id=_stored_league_id(_league_param) if _league_param else None
    home_id=q.get('home_id',[None])[0];away_id=q.get('away_id',[None])[0]
    # Neon quota fix (cycle 17): this branch reads the whole matches
    # table (~3.6 MB from Neon) on every call; cache per params.
