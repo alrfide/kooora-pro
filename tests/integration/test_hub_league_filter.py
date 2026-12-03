@@ -52,6 +52,7 @@ GER_TEAMS = ["Borussia Dortmund", "Bayern Munich",
              "Bayer Leverkusen", "RB Leipzig"]
 ENG_TEAMS = ["Arsenal", "Chelsea", "Liverpool", "Manchester City"]
 ITA_TEAMS = ["Inter", "AC Milan", "Juventus", "Napoli"]
+BRA_TEAMS = ["Flamengo", "Palmeiras"]
 SCORES = [(2, 1), (1, 1), (3, 0), (0, 2), (1, 0)]
 
 # Canonical teams: a subset of the primary-store clubs, deliberately
@@ -85,9 +86,10 @@ def _seed_matches():
     for league, teams, tag, country, hour in (
             ("Bundesliga", GER_TEAMS, "ger", "Germany", 12),
             ("Premier League", ENG_TEAMS, "eng", "England", 15),
-            ("Serie A", ITA_TEAMS, "ita", "Italy", 18)):
+            ("Serie A", ITA_TEAMS, "ita", "Italy", 18),
+            ("Brasileirão Série A", BRA_TEAMS, "bra", "Brazil", 21)):
         for i in range(12):
-            home, away = teams[i % 4], teams[(i + 1) % 4]
+            home, away = teams[i % len(teams)], teams[(i + 1) % len(teams)]
             hs, aws = SCORES[i % len(SCORES)]
             fixtures.append({
                 "id": f"hl-{tag}-{i:02d}", "league": league,
@@ -284,13 +286,47 @@ class HubLeagueListTests(_Base):
         self.assertIn("league:bundesliga", ids)
         self.assertIn("league:premier-league", ids)
         self.assertIn("league:serie-a", ids)
-        self.assertEqual(body["total"], 3)
+        self.assertIn("league:brasileirão-série-a", ids)
+        self.assertEqual(body["total"], 4)
 
     def test_league_profile_resolves_after_seeding(self):
         self._get("/api/hub/leagues?limit=50")
         status, body = self._get("/api/hub/leagues/league:bundesliga")
         self.assertEqual(status, 200)
         self.assertEqual(body["item"]["display_name"], "Bundesliga")
+
+
+class HubCatalogInteractionTests(_Base):
+    """Seeding canonical leagues changes the catalogue's provenance
+    label, not its answers (audit cycle 118 follow-up).
+
+    The cycle-83 smoke check pinned kind=='match-catalog' for
+    /api/catalog/leagues?q=Brasileirao as proof the accent-folded
+    scan ran. Once /api/hub/leagues seeds canonical league entities
+    from the primary leagues table, the catalogue finds the league
+    in canonical first (which also folds accents, cycle 81) and the
+    match-catalog supplement is deduped by id — so the kind becomes
+    'canonical'. The league must still be found, and its profile
+    must resolve as imported-canonical. Pin both, so a future cycle
+    does not chase the kind flip as a regression.
+    """
+
+    def test_catalog_still_finds_brasileirao_after_seeding(self):
+        self._get("/api/hub/leagues?limit=50")
+        status, body = self._get(
+            "/api/catalog/leagues?q=Brasileirao&limit=10")
+        self.assertEqual(status, 200)
+        names = [(x["name"], x["kind"]) for x in body["items"]]
+        self.assertIn(("Brasileirão Série A", "canonical"), names)
+
+    def test_catalog_league_profile_is_canonical_after_seeding(self):
+        self._get("/api/hub/leagues?limit=50")
+        status, body = self._get(
+            "/api/catalog/leagues/league%3Abrasileir%C3%A3o-s%C3%A9rie-a")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["item"]["name"], "Brasileirão Série A")
+        self.assertEqual(body["item"]["data_status"],
+                         "imported-canonical")
 
 
 if __name__ == "__main__":
