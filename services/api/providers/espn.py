@@ -284,7 +284,7 @@ def parse_scoreboard(payload: dict, slug: str) -> list[dict]:
         kickoff = _kickoff(event.get('date') or competition.get('date'))
         if not home_name or not away_name or kickoff is None:
             continue
-        out.append({
+        record = {
             'id': 'espn-' + str(event['id']),
             'league': league,
             'country': country,
@@ -301,7 +301,24 @@ def parse_scoreboard(payload: dict, slug: str) -> list[dict]:
             'source': SOURCE,
             'espn_slug': slug,
             'events': [],
-        })
+        }
+        # Audit cycle 107: the scoreboard payload already ships the
+        # stadium (competitions[0].venue = {fullName, address{city,
+        # country}}) but it was dropped here, so stored matches carried
+        # no venue and match pages lost their JSON-LD location whenever
+        # the canonical store had no stadium row (sqlite mode). Same
+        # dict shape as parse_summary's venue; a missing venue stays
+        # missing — never invented. save_match persists the whole
+        # record, so the venue reaches the stored payload and
+        # _location_node renders it.
+        raw_venue = competition.get('venue') or {}
+        venue_name = raw_venue.get('fullName') or raw_venue.get('shortName')
+        if venue_name:
+            address = raw_venue.get('address') or {}
+            record['venue'] = {'name': venue_name,
+                               'city': address.get('city'),
+                               'country': address.get('country')}
+        out.append(record)
     return out
 
 
