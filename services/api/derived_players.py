@@ -48,7 +48,7 @@ def _group(position):
     return _GROUP_MAP.get(_ratings_group(position), "unknown")
 
 
-def derived_player_profiles(store, source="espn"):
+def derived_player_profiles(store, source="espn", extra_events=None):
     """Build scouting-shaped profiles from stored lineup/event records.
 
     ``store`` is a CanonicalStore holding persisted summary records
@@ -56,6 +56,14 @@ def derived_player_profiles(store, source="espn"):
     the ratings engine reads. Returns profiles in the shape
     ``services.api.scouting.player_profile`` produces, with minutes and
     per-90 fields honestly ``None``.
+
+    ``extra_events`` (audit cycle 120): rows from the primary events
+    table. Scorers known only from stored goal events (OpenLigaDB /
+    football-json goals persisted by save_match) have no ESPN source
+    records, so without them search and the catalog could not find the
+    leaderboard's own top scorer. They are merged with the ESPN events
+    and de-duplicated by (fixture, minute, type, player) so a goal
+    present in both places counts once.
     """
     players = {}
     order = {}
@@ -104,6 +112,7 @@ def derived_player_profiles(store, source="espn"):
                 profile["_fixtures"] = profile.get("_fixtures", set())
                 profile["_fixtures"].add(fixture_id)
 
+    _seen_events = set()
     for row in store.source_records(source, "event"):
         payload = row["payload"]
         if not isinstance(payload, dict):
@@ -111,6 +120,9 @@ def derived_player_profiles(store, source="espn"):
         team = str(payload.get("team") or "")
         kind = str(payload.get("type") or "").strip().lower()
         name = str(payload.get("player") or "").strip()
+        _seen_events.add((str(payload.get("fixture_id")
+                              or payload.get("match_id") or ""),
+                          payload.get("minute"), kind, name.casefold()))
         if name:
             profile = slot(name, team)
             if kind in GOAL_TYPES:
@@ -122,6 +134,32 @@ def derived_player_profiles(store, source="espn"):
         assist = str(payload.get("assist") or "").strip()
         if assist and kind in GOAL_TYPES:
             slot(assist, team)["assists"] += 1
+    # Audit cycle 120: merge caller-supplied events-table rows (see
+    # the docstring), de-duplicated against the ESPN events above.
+    if extra_events:
+        for payload in extra_events:
+            if not isinstance(payload, dict):
+                continue
+            team = str(payload.get("team") or "")
+            kind = str(payload.get("type") or "").strip().lower()
+            name = str(payload.get("player") or "").strip()
+            _sig = (str(payload.get("fixture_id")
+                        or payload.get("match_id") or ""),
+                    payload.get("minute"), kind, name.casefold())
+            if _sig in _seen_events:
+                continue
+            _seen_events.add(_sig)
+            if name:
+                profile = slot(name, team)
+                if kind in GOAL_TYPES:
+                    profile["goals"] += 1
+                elif kind == "yellow_card":
+                    profile["yellow_cards"] += 1
+                elif kind == "red_card":
+                    profile["red_cards"] += 1
+            assist = str(payload.get("assist") or "").strip()
+            if assist and kind in GOAL_TYPES:
+                slot(assist, team)["assists"] += 1
 
     profiles = []
     for key in sorted(players, key=lambda k: order[k]):

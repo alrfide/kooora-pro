@@ -521,6 +521,39 @@ def save_match(c,m,source):
  c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(hid,m['home'],m.get('country',''))); c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(aid,m['away'],m.get('country','')))
  c.execute('''INSERT INTO matches VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET league_id=excluded.league_id,home_id=excluded.home_id,away_id=excluded.away_id,kickoff=excluded.kickoff,status=excluded.status,minute=excluded.minute,home_score=excluded.home_score,away_score=excluded.away_score,source=excluded.source,updated_at=excluded.updated_at,payload=excluded.payload''', (str(m['id']),lid,hid,aid,m.get('kickoff'),m.get('status','NS'),m.get('minute'),m.get('home_score'),m.get('away_score'),source,int(time.time()),json.dumps(m,ensure_ascii=False)))
  _persist_record_events(c, m, source)
+
+def _events_table_rows(c, player=None, team=None):
+    """Primary events-table rows as event payloads (audit cycle 120).
+
+    The events table is the only store holding OpenLigaDB /
+    football-json goal events; the canonical source records hold ESPN
+    summaries only. Callers pass the rows as ``extra_events`` to
+    build_player_profile / derived_player_profiles so players known
+    only from stored events get profiles, search hits and catalog
+    entries. Scoped to one player (and team) when given; otherwise
+    every row with a player. SQLite lower() is ASCII-only, so a scoped
+    query that finds nothing falls back to a Python casefold scan over
+    distinct names (accented names such as Fullkrug).
+    """
+    cols = "id,match_id,minute,type,detail,team,player,source"
+    if player is not None:
+        rows = c.execute(f"SELECT {cols} FROM events WHERE lower(player)=lower(?)", (player,)).fetchall()
+        if not rows:
+            wanted = str(player).strip().casefold()
+            names = [r[0] for r in c.execute("SELECT DISTINCT player FROM events WHERE player IS NOT NULL")]
+            hit = next((n for n in names if str(n or '').strip().casefold() == wanted), None)
+            if hit is not None:
+                rows = c.execute(f"SELECT {cols} FROM events WHERE player=?", (hit,)).fetchall()
+        if team is not None:
+            rows = [r for r in rows if str(r['team'] or '').strip().casefold() == str(team).strip().casefold()]
+        return [dict(r) for r in rows]
+    return [dict(r) for r in c.execute(f"SELECT {cols} FROM events WHERE player IS NOT NULL AND trim(player)<>''")]
+
+def _events_table_player_pairs(c):
+    """Distinct (player, team) pairs from the events table."""
+    return [(str(r[0] or '').strip(), str(r[1] or '').strip())
+            for r in c.execute("SELECT DISTINCT player, team FROM events WHERE player IS NOT NULL AND trim(player)<>''")]
+
 def verify_password(password, encoded_hash=None):
  # Format: pbkdf2_sha256$iterations$salt_hex$digest_hex
  try:
@@ -1097,8 +1130,22 @@ class Handler(SimpleHTTPRequestHandler):
       seen={str(x.get('id')) for x in results if x.get('type')==entity_kind}
       results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
      elif entity_kind=='player':
-      from services.api.derived_players import derived_player_profiles
+      from services.api.derived_players import derived_player_id, derived_player_profiles
       derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if fold_accents(term) in fold_accents(p['player'])]
+      # Audit cycle 120: players known only from stored goal events
+      # (OpenLigaDB / football-json scorers) have no ESPN records, so
+      # the derivation above misses them and search could not find the
+      # leaderboard's own top scorer. The events table is the fallback
+      # source, keyed by the same derived id the catalog resolves, so
+      # search -> catalog round-trips.
+      with connect() as _c: _pairs=_events_table_player_pairs(_c)
+      _seen={p['player_id'] for p in derived}
+      for _name,_team in _pairs:
+       if not _name or fold_accents(term) not in fold_accents(_name): continue
+       _pid=derived_player_id(_name,_team)
+       if _pid in _seen: continue
+       _seen.add(_pid)
+       derived.append({'player_id':_pid,'player':_name})
       results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
     except Exception as exc:
      print('Search catalogue fallback unavailable:',type(exc).__name__)
@@ -1668,8 +1715,19 @@ class Handler(SimpleHTTPRequestHandler):
    elif entity_type=='player' and total==0:
     # Phase 5: no canonical player entities — fall back to profiles
     # derived from stored lineups/events (honest fields only).
+    # Audit cycle 120: pass stored goal events too, so players known
+    # only from OpenLigaDB / football-json appear; pairs are matched
+    # in Python because SQL LIKE cannot fold accents (cycle 83).
     from services.api.derived_players import derived_player_profiles
-    derived=[p for p in derived_player_profiles(store)
+    with connect() as _c:
+     _pairs=_events_table_player_pairs(_c)
+     if query:
+      _pairs=[(_n,_t) for _n,_t in _pairs if fold_accents(query) in fold_accents(_n)]
+      _extra=[]
+      for _n,_t in _pairs: _extra.extend(_events_table_rows(_c,_n,_t))
+     else:
+      _extra=_events_table_rows(_c)
+    derived=[p for p in derived_player_profiles(store, extra_events=_extra)
              if not query or fold_accents(query) in fold_accents(str(p['player']))]
     total=len(derived)
     items=[{'id':p['player_id'],'name':p['player'],'country':'','kind':'derived-from-stored-lineups',
@@ -1691,8 +1749,14 @@ class Handler(SimpleHTTPRequestHandler):
     if not row:return self.send_json({'error':'catalogue entity not found'},404)
     item={**dict(row),'entity_type':entity_type,'sources':[],'data_status':'match-catalog'}
    elif entity_type=='player':
-    from services.api.derived_players import derived_player_profiles
-    derived=next((p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB))
+    # Audit cycle 120: resolve derived ids for players known only
+    # from stored goal events (no ESPN records) via the events table.
+    from services.api.derived_players import derived_player_id, derived_player_profiles
+    with connect() as _c:
+     _pairs=_events_table_player_pairs(_c)
+     _match=next(((_n,_t) for _n,_t in _pairs if derived_player_id(_n,_t)==entity_id),None)
+     _extra=_events_table_rows(_c,_match[0],_match[1]) if _match else []
+    derived=next((p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB), extra_events=_extra)
                   if p['player_id']==entity_id),None)
     if not derived:return self.send_json({'error':'catalogue entity not found'},404)
     item={'id':derived['player_id'],'name':derived['player'],'entity_type':'player',
@@ -1907,7 +1971,12 @@ class Handler(SimpleHTTPRequestHandler):
    if not name:return self.send_json({'error':'player query parameter is required'},400)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
    store=CanonicalStore(CANONICAL_DB)
-   profile=player_data_module.build_player_profile(store,matches_by_id,name,team)
+   # Audit cycle 120: pass the player's stored goal events as well —
+   # scorers known only from OpenLigaDB / football-json have no ESPN
+   # source records, so without them the leaderboards linked to a 404
+   # profile for the top scorer.
+   with connect() as c: extra=_events_table_rows(c, name, team)
+   profile=player_data_module.build_player_profile(store,matches_by_id,name,team,extra_events=extra)
    if profile is None:
     # Audit cycle 57: the player SEO page links by slug
     # (seo_pages.player_id_for: ``abdallah-sima--lens``), but the profile
@@ -1916,9 +1985,16 @@ class Handler(SimpleHTTPRequestHandler):
     # the exact-name path above is untouched, and ``name`` is rebound so
     # the ratings loop below matches the resolved display name too.
     resolved=player_data_module.resolve_player_name_by_slug(store,name,team)
+    if not resolved:
+     # Audit cycle 120: the slug may name a player known only from
+     # stored goal events (no ESPN records for the resolver above to
+     # find); resolve it against the events table's distinct names.
+     with connect() as c: pairs=_events_table_player_pairs(c)
+     resolved=next((p for p,_t in pairs if seo_pages.slugify(p)==seo_pages.slugify(name) and (team is None or str(_t or '').strip().casefold()==str(team).strip().casefold())), None)
     if resolved:
      name=resolved
-     profile=player_data_module.build_player_profile(store,matches_by_id,name,team)
+     with connect() as c: extra=_events_table_rows(c, name, team)
+     profile=player_data_module.build_player_profile(store,matches_by_id,name,team,extra_events=extra)
    if profile is None:return self.send_json({'error':'no persisted player data for this player','note':'Player data is persisted for finished matches by services/workers/sync_player_data.py; players from matches without a persisted summary have no profile yet.'},404)
    finished=[m for m in items if str(m.get('status')) in ('FT','AET','PEN')]
    covered={str(r['payload'].get('fixture_id') or '') for r in store.source_records('espn','lineup')}

@@ -96,12 +96,21 @@ def top_assists(store, limit: int = 20) -> list[dict]:
 
 
 def build_player_profile(store, matches_by_id: dict, player: str,
-                         team: str | None = None) -> dict | None:
+                         team: str | None = None,
+                         extra_events: list[dict] | None = None) -> dict | None:
     """Aggregate one player's persisted facts across all stored matches.
 
     ``matches_by_id`` maps match id -> the API match record (league,
     kickoff, home, away, scores) used to contextualise each appearance.
     Returns None when the player has no persisted record at all.
+
+    ``extra_events`` (audit cycle 120): rows from the primary events
+    table for this player. Scorers known only from stored goal events
+    (OpenLigaDB / football-json goals persisted by save_match) have no
+    ESPN source records, so without them the leaderboards linked to a
+    404 profile. They are merged with the ESPN events and
+    de-duplicated by (fixture, minute, type, player) so a goal present
+    in both places counts once.
     """
     wanted = str(player or '').strip().casefold()
     if not wanted:
@@ -144,7 +153,30 @@ def build_player_profile(store, matches_by_id: dict, player: str,
                             'number': entry.get('number')}
 
     totals = Counter()
-    for payload in _player_events(store):
+    # Audit cycle 120: merge caller-supplied events-table rows with
+    # the ESPN source-record events (see the docstring). A goal that
+    # exists in both places — an ESPN match whose summary was ingested
+    # and whose record also carried the event — is counted once.
+    _events = list(_player_events(store))
+    if extra_events:
+        _seen = {(str(p.get('fixture_id') or p.get('match_id') or ''),
+                  p.get('minute'),
+                  str(p.get('type') or '').strip().lower(),
+                  str(p.get('player') or '').strip().casefold())
+                 for p in _events if isinstance(p, dict)}
+        for payload in extra_events:
+            if not isinstance(payload, dict):
+                continue
+            _sig = (str(payload.get('fixture_id')
+                        or payload.get('match_id') or ''),
+                    payload.get('minute'),
+                    str(payload.get('type') or '').strip().lower(),
+                    str(payload.get('player') or '').strip().casefold())
+            if _sig in _seen:
+                continue
+            _seen.add(_sig)
+            _events.append(payload)
+    for payload in _events:
         match_id = str(payload.get('fixture_id') or payload.get('match_id') or '')
         event_team = str(payload.get('team') or '')
         is_actor = str(payload.get('player') or '').strip().casefold() == wanted
@@ -193,6 +225,13 @@ def build_player_profile(store, matches_by_id: dict, player: str,
                         'away_score': fixture.get('away_score'),
                         'status': fixture.get('status'), 'played': played})
     history.sort(key=lambda h: str(h.get('kickoff') or ''), reverse=True)
+    if not identity and history:
+        # Audit cycle 120: events-only players have no lineup identity;
+        # the most recent event's team is the honest fallback (the same
+        # "latest facts win" rule the lineup path uses via
+        # identity_kickoff), so the profile header names a team.
+        identity = {'name': player, 'team': history[0].get('team'),
+                    'position': None, 'number': None}
     return {
         'player': identity.get('name') or player,
         'team': identity.get('team'), 'position': identity.get('position'),
