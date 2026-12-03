@@ -1766,8 +1766,26 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/stats/top-scorers':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
+   # Audit cycle 117: the board mixed every stored season (same
+   # class cycle 116 fixed for rankings) — `season` now defaults to
+   # the current season (1 July – 30 June, by match kickoff, via
+   # services.api.rankings.parse_season); `season=all` keeps the old
+   # all-seasons behaviour explicitly. The frontend calls this board
+   # with no season parameter, so the stats page and the league page
+   # now render the current season's scorers. A match with no
+   # kickoff date cannot be placed in a season, so scoped queries
+   # exclude it; the cache key carries the season.
+   from services.api.rankings import parse_season as _parse_season
+   from services.api.rankings import season_label as _season_label_fn
+   try:_window=_parse_season(q.get('season',[''])[0])
+   except ValueError as exc:return self.send_json({'error':str(exc)},400)
+   _season_label='all' if _window is None else _season_label_fn(int(_window[0][:4]))
+   _date_sql="";_date_params=()
+   if _window is not None:
+    _date_sql=" AND m.kickoff>=? AND m.kickoff<?"
+    _date_params=(_window[0],_window[1])
    # Neon quota fix (cycle 17): reads the whole events table per call.
-   _ck=f"int:top-scorers:{limit}"
+   _ck=f"int:top-scorers:{limit}:{_season_label}"
    _ch=APP_CACHE.get(_ck)
    if isinstance(_ch,dict):return self.send_json(_ch)
    # Phase 5: scorers and assists share ONE derivation path — the
@@ -1776,22 +1794,36 @@ class Handler(SimpleHTTPRequestHandler):
    # separate canonical path and the two boards disagreed.)
    from services.api.player_leaderboards import top_scorers as _top_scorers
    with connect() as c:
-    events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
+    events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')"+_date_sql,_date_params)]
    result=_top_scorers(events,limit)
+   result['season']=_season_label
    for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
    APP_CACHE.set(_ck,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/stats/top-assists':
    try:limit=min(100,max(1,int(q.get('limit',['20'])[0])))
    except ValueError:return self.send_json({'error':'limit must be an integer'},400)
+   # Audit cycle 117: same season scoping as top-scorers above
+   # (cycle 116 class) — default current season, `season=all` keeps
+   # the old behaviour, unparseable value answers 400, cache key
+   # carries the season.
+   from services.api.rankings import parse_season as _parse_season2
+   from services.api.rankings import season_label as _season_label_fn2
+   try:_window2=_parse_season2(q.get('season',[''])[0])
+   except ValueError as exc:return self.send_json({'error':str(exc)},400)
+   _season_label2='all' if _window2 is None else _season_label_fn2(int(_window2[0][:4]))
+   _date_sql2="";_date_params2=()
+   if _window2 is not None:
+    _date_sql2=" AND m.kickoff>=? AND m.kickoff<?"
+    _date_params2=(_window2[0],_window2[1])
    # Neon quota fix (cycle 17): scans ALL persisted event payloads per
    # call; cache per limit.
-   _ak2=f"int:top-assists:{limit}"
+   _ak2=f"int:top-assists:{limit}:{_season_label2}"
    _ah2=APP_CACHE.get(_ak2)
    if isinstance(_ah2,dict):return self.send_json(_ah2)
    from services.api.player_leaderboards import top_assists as _top_assists
    with connect() as c:
-    events=[dict(r) for r in c.execute("SELECT e.id,e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')")]
+    events=[dict(r) for r in c.execute("SELECT e.id,e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id WHERE m.status IN ('FT','AET','PEN')"+_date_sql2,_date_params2)]
    # The primary events table has no assist column: enrich each goal
    # event with the assist recorded on the persisted canonical payload
    # for the same event id, then count with the shared rule.
@@ -1805,6 +1837,7 @@ class Handler(SimpleHTTPRequestHandler):
     assist=assists_by_id.get(str(event.get('id')))
     if assist:event['assist']=assist
    result=_top_assists(events,limit)
+   result['season']=_season_label2
    for item in result['items']:item['team']=item['teams'][0] if item['teams'] else ''
    APP_CACHE.set(_ak2,result,INTELLIGENCE_TTL)
    return self.send_json(result)
