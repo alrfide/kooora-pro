@@ -19,6 +19,7 @@ from services.api.cache.redis_cache import Cache
 from services.api.cache.response_cache import ResponseCache
 from services.api import env as env_config
 from services.api.textutil import fold_accents
+from services.api.arabic_names import arabic_names, contains_arabic
 from services.api.http import cache_policy
 from services.api.auth.session_store import SessionStore
 from services.api.persistence.postgres_probe import probe as postgres_probe
@@ -963,6 +964,69 @@ class Handler(SimpleHTTPRequestHandler):
   rows,date_str,is_today=widgets_module.pick_widget_day(matches,today)
   body=widgets_module.render_today_widget(rows,date_str,is_today,base)
   return self.send_text(body,'text/html; charset=utf-8',cache_control='public, max-age=60')
+ def _search_collect(self,items,term,kind,limit):
+  """The three /api/search sources for one (already Latin) term.
+
+  Daily audit cycle 111: extracted verbatim from the /api/search
+  handler so an Arabic query can run the same sources once per Latin
+  expansion of its Arabic display name. Stored matches first, then the
+  canonical directory, then the catalogue fallback only for kinds the
+  canonical store returned nothing for (degraded store, e.g. the Neon
+  quota freeze). Real stored data only, never invented.
+  """
+  needle=fold_accents(term); results=[]
+  if kind in {'all','match'}:
+   for m in items:
+    home=str(m.get('home','')); away=str(m.get('away','')); league_name=str(m.get('league',''))
+    if needle in fold_accents(' '.join((home,away,league_name))):
+     results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
+  if kind in {'all','player','team','league'}:
+   canonical_counts={}
+   try:
+    # NOTE (audit cycle 21, 2026-11-30): GlobalDataHub and CanonicalStore
+    # are imported ONCE at module level (server.py:13-14). A function-level
+    # re-import inside do_GET/do_POST makes the name a method local for
+    # the WHOLE method, so any other branch using it first raises
+    # UnboundLocalError and the request dies with an empty 502 -- that
+    # is exactly what the cycle-18 search fallback did to CanonicalStore
+    # (top-assists, profiles, season ratings, TOTW, match centre all
+    # 502 while search itself kept working). Never re-import a
+    # module-level name inside a handler; use the module import.
+    hub=GlobalDataHub(CANONICAL_DB)
+    for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
+     found=hub.search(entity_kind,term,limit=limit).get('items',[])
+     canonical_counts[entity_kind]=len(found)
+     results.extend({'type':entity_kind,'id':x.get('id'),'name':x.get('display_name'),
+                     'country':(x.get('attributes') or {}).get('country','')} for x in found)
+   except Exception as exc:
+    print('Canonical search unavailable:',type(exc).__name__)
+   # Fallback (daily audit 2026-11-30): when canonical holds nothing for
+   # a kind -- degraded store, e.g. the Neon quota freeze -- supplement
+   # from the stored match catalogue (teams/leagues tables) and, for
+   # players, from profiles derived from stored lineups. Real stored
+   # data only, never invented; canonical stays primary, so this runs
+   # only when it returned zero for that kind.
+   for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
+    if canonical_counts.get(entity_kind,0)>0:continue
+    try:
+     if entity_kind in {'team','league'}:
+      table='teams' if entity_kind=='team' else 'leagues'
+      with connect() as c:rows=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+term+'%',limit))]
+      if not rows:
+       # Accent-insensitive fallback (cycle 81): SQL LIKE cannot fold
+       # accents, so scan the small catalogue table in Python.
+       folded=fold_accents(term)
+       with connect() as c:catalog=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' ORDER BY name')]
+       rows=[r for r in catalog if folded in fold_accents(r['name'])][:limit]
+      seen={str(x.get('id')) for x in results if x.get('type')==entity_kind}
+      results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
+     elif entity_kind=='player':
+      from services.api.derived_players import derived_player_profiles
+      derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if fold_accents(term) in fold_accents(p['player'])]
+      results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
+    except Exception as exc:
+     print('Search catalogue fallback unavailable:',type(exc).__name__)
+  return results
  def do_GET(self):
   p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
   self._cache_lookup_path=p.path; self._cache_lookup_query=p.query
@@ -1085,61 +1149,34 @@ class Handler(SimpleHTTPRequestHandler):
    cache_key='search:'+json.dumps([term,kind,limit],ensure_ascii=False)
    cached=APP_CACHE.get(cache_key)
    if cached is not None:return self.send_json(cached)
-   items,source=self.matches(); needle=fold_accents(term); results=[]
-   if kind in {'all','match'}:
-    for m in items:
-     home=str(m.get('home','')); away=str(m.get('away','')); league_name=str(m.get('league',''))
-     if needle in fold_accents(' '.join((home,away,league_name))):
-      results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
-   if kind in {'all','player','team','league'}:
-    canonical_counts={}
-    try:
-     # NOTE (audit cycle 21, 2026-11-30): GlobalDataHub and CanonicalStore
-     # are imported ONCE at module level (server.py:13-14). A function-level
-     # re-import inside do_GET/do_POST makes the name a method local for
-     # the WHOLE method, so any other branch using it first raises
-     # UnboundLocalError and the request dies with an empty 502 -- that
-     # is exactly what the cycle-18 search fallback did to CanonicalStore
-     # (top-assists, profiles, season ratings, TOTW, match centre all
-     # 502 while search itself kept working). Never re-import a
-     # module-level name inside a handler; use the module import.
-     hub=GlobalDataHub(CANONICAL_DB)
-     for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
-      found=hub.search(entity_kind,term,limit=limit).get('items',[])
-      canonical_counts[entity_kind]=len(found)
-      results.extend({'type':entity_kind,'id':x.get('id'),'name':x.get('display_name'),
-                      'country':(x.get('attributes') or {}).get('country','')} for x in found)
-    except Exception as exc:
-     print('Canonical search unavailable:',type(exc).__name__)
-    # Fallback (daily audit 2026-11-30): when canonical holds nothing for
-    # a kind -- degraded store, e.g. the Neon quota freeze -- supplement
-    # from the stored match catalogue (teams/leagues tables) and, for
-    # players, from profiles derived from stored lineups. Real stored
-    # data only, never invented; canonical stays primary, so this runs
-    # only when it returned zero for that kind.
-    for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
-     if canonical_counts.get(entity_kind,0)>0:continue
-     try:
-      if entity_kind in {'team','league'}:
-       table='teams' if entity_kind=='team' else 'leagues'
-       with connect() as c:rows=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' WHERE name LIKE ? ORDER BY name LIMIT ?',('%'+term+'%',limit))]
-       if not rows:
-        # Accent-insensitive fallback (cycle 81): SQL LIKE cannot fold
-        # accents, so scan the small catalogue table in Python.
-        folded=fold_accents(term)
-        with connect() as c:catalog=[dict(r) for r in c.execute('SELECT id,name,country FROM '+table+' ORDER BY name')]
-        rows=[r for r in catalog if folded in fold_accents(r['name'])][:limit]
-       seen={str(x.get('id')) for x in results if x.get('type')==entity_kind}
-       results.extend({'type':entity_kind,'id':r['id'],'name':r['name'],'country':r.get('country','')} for r in rows if str(r['id']) not in seen)
-      elif entity_kind=='player':
-       from services.api.derived_players import derived_player_profiles
-       derived=[p for p in derived_player_profiles(CanonicalStore(CANONICAL_DB)) if fold_accents(term) in fold_accents(p['player'])]
-       results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
-     except Exception as exc:
-      print('Search catalogue fallback unavailable:',type(exc).__name__)
+   items,source=self.matches(); needle=fold_accents(term)
+   results=self._search_collect(items,term,kind,limit)
+   if contains_arabic(term):
+    # Arabic expansion (cycle 111): the site is Arabic-first and the
+    # search overlay sends the typed query verbatim, but stored names
+    # are Latin, so an Arabic query could never match. Expand it to
+    # the Latin names whose Arabic display name matches (shipped
+    # teams-ar.json + LEAGUE_NAMES) and run the same three sources
+    # for each; players have no Arabic-name source in the repo, so
+    # Arabic player queries honestly stay empty -- no invented data.
+    names=arabic_names()
+    by_key={(x.get('type'),str(x.get('id'))):x for x in results}
+    for latin,_arabic_name in names.expand(term):
+     for row in self._search_collect(items,latin,kind,limit):
+      key=(row.get('type'),str(row.get('id')))
+      rank=names.rank_result(row,term)
+      if key in by_key:
+       current=by_key[key]
+       current['_ar_rank']=min(current.get('_ar_rank',4),rank)
+       continue
+      row['_ar_rank']=rank
+      by_key[key]=row
+      results.append(row)
    # Relevance first (cycle 109): exact name, then whole-word match, then
    # word-prefix, then substring; type and folded name only break ties.
-   results.sort(key=lambda x:(_search_rank(x,needle),x.get('type',''),fold_accents(str(x.get('name') or x.get('home') or '')),str(x.get('id') or '')))
+   # An Arabic expansion ranks on its own Arabic name (cycle 111).
+   results.sort(key=lambda x:(min(_search_rank(x,needle),x.get('_ar_rank',4)),x.get('type',''),fold_accents(str(x.get('name') or x.get('home') or '')),str(x.get('id') or '')))
+   for row in results:row.pop('_ar_rank',None)
    response={'query':term,'type':kind,'items':results[:limit],'total':len(results),'source':source}
    APP_CACHE.set(cache_key,response,SEARCH_CACHE_TTL)
    return self.send_json(response)
