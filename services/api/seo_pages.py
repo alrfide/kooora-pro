@@ -24,7 +24,9 @@ sufficient real stored content —
 - players: at least one stored *appearance* (starter or substitute in a
   persisted lineup; ratings only exist for appeared players, so they are
   a subset). Squad-only players get a ``noindex`` page when visited and
-  are excluded from the sitemap; unknown players 404.
+  are excluded from the sitemap; unknown players 404. Players known
+  only from stored goal events (audit cycle 121) also get a ``noindex``
+  page carrying their recorded goals, and stay out of the sitemap.
 - teams / leagues: at least one real stored match.
 
 Everything rendered here comes from the local stores (primary match
@@ -56,6 +58,10 @@ EVENT_AR = {
     'yellow_card': 'بطاقة صفراء', 'red_card': 'بطاقة حمراء',
     'substitution': 'تبديل', 'assist': 'تمريرة حاسمة',
 }
+
+_GOAL_EVENT_TYPES = frozenset({'goal', 'penalty_goal'})
+"""Goal types that count toward a player's goals total — mirrors
+player_data.GOAL_TYPES (own goals are tallied separately there)."""
 
 # ---------------------------------------------------------------------------
 # Identity / slug helpers
@@ -154,11 +160,24 @@ def load_matches(conn) -> list[dict]:
     return out
 
 
-def build_player_index(store, matches_by_id: dict) -> dict:
+def build_player_index(store, matches_by_id: dict,
+                       extra_events: list[dict] | None = None) -> dict:
     """One pass over persisted lineups -> {player_id: identity + counts}.
 
     Identity (position/number) follows the most recent stored appearance,
     mirroring ``player_data.build_player_profile``.
+
+    ``extra_events`` (audit cycle 121): rows from the primary events
+    table for players known only from stored goal events (OpenLigaDB /
+    football-json scorers persisted by save_match). They have no ESPN
+    lineup record, so without a slot their SEO page 404s although the
+    profile, search and catalog all resolve them. Only missing slots
+    are seeded — a lineup player's slot (identity, appearances,
+    position) is never touched by its events. A seeded slot keeps
+    appearances 0 (a goal is not a recorded lineup appearance), so
+    ``player_qualifies`` stays False: the page renders noindex and the
+    sitemap keeps excluding the player. Goals are counted from goal
+    events and ``lastmod`` follows the event's match kickoff.
     """
     index: dict[str, dict] = {}
     for row in store.source_records('espn', 'lineup'):
@@ -193,6 +212,33 @@ def build_player_index(store, matches_by_id: dict) -> dict:
                 slot['_kickoff'] = kickoff
                 slot['position'] = entry.get('position')
                 slot['number'] = entry.get('number')
+    if extra_events:
+        for event in extra_events:
+            if not isinstance(event, dict):
+                continue
+            name = str(event.get('player') or '').strip()
+            team = str(event.get('team') or '').strip()
+            if not name or not team:
+                continue
+            pid = player_id_for(name, team)
+            slot = index.get(pid)
+            if slot is None:
+                slot = index[pid] = {
+                    'id': pid, 'name': name, 'team': team, 'appearances': 0,
+                    'starts': 0, 'position': None, 'number': None,
+                    'goals': 0, 'events_only': True,
+                    '_kickoff': '', 'lastmod': None}
+            elif not slot.get('events_only'):
+                # A lineup player's slot is never touched by its events.
+                continue
+            if str(event.get('type') or '') in _GOAL_EVENT_TYPES:
+                slot['goals'] = int(slot.get('goals') or 0) + 1
+            match_id = str(event.get('match_id')
+                           or event.get('fixture_id') or '')
+            day = _date_of(str((matches_by_id.get(match_id) or {})
+                               .get('kickoff') or ''))
+            if day and (slot['lastmod'] is None or day > slot['lastmod']):
+                slot['lastmod'] = day
     for slot in index.values():
         slot.pop('_kickoff', None)
     return index
@@ -316,7 +362,19 @@ def collect_sitemap_groups(conn, store, legacy: dict) -> dict:
     teams = build_team_directory(conn, matches)
     leagues = build_league_directory(conn, matches)
     matches_by_id = {str(m.get('id')): m for m in matches}
-    players = build_player_index(store, matches_by_id)
+    # Audit cycle 121: the player index also seeds slots for scorers
+    # known only from stored goal events, so the sitemap's thin-player
+    # accounting stays honest (they are still excluded — appearances
+    # 0 never qualifies — but counted, not silently missing). The
+    # guard keeps bare test connections without an events table safe.
+    try:
+        event_rows = [dict(r) for r in conn.execute(
+            "SELECT match_id, minute, type, team, player FROM events "
+            "WHERE player IS NOT NULL AND trim(player)<>''")]
+    except Exception:
+        event_rows = []
+    players = build_player_index(store, matches_by_id,
+                                 extra_events=event_rows)
 
     main = [('/', None, 'daily', '1.0')]
     for anchor, freq, prio in (('#matches', 'hourly', '0.9'), ('#leagues', 'weekly', '0.8'),
@@ -701,12 +759,21 @@ def render_team_page(base: str, team: dict, player_index: dict) -> tuple[str, bo
     squad = [s for s in player_index.values() if s['team'] == name]
     squad.sort(key=lambda s: (-s['appearances'], s['name'].casefold()))
     if squad:
-        body.append('<h2>التشكيلة (من التشكيلات المخزّنة)</h2><table>')
+        # Audit cycle 121: events-only scorers join the squad list —
+        # they have no recorded lineup appearance, so their row shows
+        # the recorded goals instead of a bare "0 مشاركة".
+        header = ('التشكيلة (من التشكيلات والأحداث المخزّنة)'
+                  if any(s.get('events_only') for s in squad)
+                  else 'التشكيلة (من التشكيلات المخزّنة)')
+        body.append('<h2>' + header + '</h2><table>')
         for slot in squad[:40]:
             label = _esc(slot['name']) + (' · ' + _esc(slot['position']) if slot.get('position') else '')
             cell = ('<a href="/player/' + _esc(slot['id']) + '">' + label + '</a>'
                     if player_qualifies(slot) else label)
-            body.append('<tr><td>' + cell + '</td><td>' + str(slot['appearances']) + ' مشاركة</td></tr>')
+            stats = str(slot['appearances']) + ' مشاركة'
+            if slot.get('events_only') and slot.get('goals'):
+                stats += ' · ' + str(slot['goals']) + ' أهداف'
+            body.append('<tr><td>' + cell + '</td><td>' + stats + '</td></tr>')
         body.append('</table>')
     canonical = (base + '/team/' + team['slug']) if base else ''
     return _document(title=title, description=description, canonical=canonical,
@@ -776,7 +843,17 @@ def render_player_page(base: str, profile: dict, slot: dict) -> tuple[str, bool]
                            'url': (base + '/team/' + slugify(team)) if base else '/team/' + slugify(team)}}
     body = []
     if noindex:
-        body.append('<p class="demo">هذا اللاعب ضمن تشكيلات مخزّنة لكنه لم يشارك في أي مباراة بعد — الصفحة غير مفهرسة.</p>')
+        # Audit cycle 121: an events-only scorer is not a squad player
+        # who never appeared — he is known from stored goal events
+        # with no lineup record at all, so the thin-page note must say
+        # so (and name stored events, not goals, when he scored none).
+        if slot.get('events_only'):
+            known = ('أهداف مخزّنة' if slot.get('goals')
+                     else 'أحداث مخزّنة')
+            body.append('<p class="demo">هذا اللاعب معروف من ' + known +
+                        ' فقط (لا تشكيلة مسجلة له بعد) — الصفحة غير مفهرسة.</p>')
+        else:
+            body.append('<p class="demo">هذا اللاعب ضمن تشكيلات مخزّنة لكنه لم يشارك في أي مباراة بعد — الصفحة غير مفهرسة.</p>')
     body.append('<h1>' + _esc(name) + ((' #' + _esc(profile.get('number'))) if profile.get('number') else '') + '</h1>')
     body.append('<p class="meta"><a href="/team/' + _esc(slugify(team)) + '">' + _esc(team) + '</a>' +
                 ((' · المركز: ' + _esc(profile.get('position'))) if profile.get('position') else '') + '</p>')
@@ -803,6 +880,34 @@ def render_player_page(base: str, profile: dict, slot: dict) -> tuple[str, bool]
                         _esc(_date_of(item.get('kickoff')) or '') + ' · ' +
                         ('أساسي' if item.get('role') == 'starter' else 'بديل') + rating_txt +
                         ((' · ' + _esc(events_txt)) if events_txt else '') + '</span></div>')
+    if not history:
+        # Audit cycle 121: an events-only scorer has no played history
+        # to list, so the page would be a bare totals card — list the
+        # recorded goals themselves (match + minute), each labelled by
+        # its real event type. Lineup players already show their goals
+        # inside the appearances cards above, so this stays exclusive
+        # to the no-appearances case.
+        goal_cards = []
+        for item in (profile.get('history') or []):
+            for event in (item.get('events') or []):
+                kind = str(event.get('type') or '')
+                if kind not in _GOAL_EVENT_TYPES and kind != 'own_goal':
+                    continue
+                hs, as_ = item.get('home_score'), item.get('away_score')
+                score = (str(hs) + ' - ' + str(as_)) if hs is not None and as_ is not None else ''
+                minute = event.get('minute')
+                goal_cards.append(
+                    '<div class="card"><a href="/match/' +
+                    _esc(urllib.parse.quote(str(item.get('match_id')), safe='')) +
+                    '"><b>' + _esc(item.get('home')) + '</b> ' + score + ' <b>' +
+                    _esc(item.get('away')) + '</b></a><br><span class="meta">' +
+                    _esc(item.get('league')) + ' · ' +
+                    _esc(_date_of(item.get('kickoff')) or '') + ' · ' +
+                    _esc(EVENT_AR.get(kind, kind)) +
+                    ((' ' + str(minute) + '′') if minute is not None else '') +
+                    '</span></div>')
+        if goal_cards:
+            body.append('<h2>الأهداف</h2>' + ''.join(goal_cards[:25]))
     if profile.get('unavailable'):
         body.append('<p class="meta">بيانات غير متاحة من هذا المصدر: ' +
                     _esc('؛ '.join(str(x) for x in profile['unavailable'])) + '</p>')

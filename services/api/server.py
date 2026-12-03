@@ -946,9 +946,13 @@ class Handler(SimpleHTTPRequestHandler):
     matches=seo_pages.load_matches(c)
     teams=seo_pages.build_team_directory(c,matches)
     leagues=seo_pages.build_league_directory(c,matches)
+    # Audit cycle 121: rows for players known only from stored goal
+    # events, so their SEO pages resolve (the index seeds them).
+    event_rows=_events_table_rows(c)
    matches_by_id={str(m.get('id')):m for m in matches}
    store=CanonicalStore(CANONICAL_DB)
-   players=seo_pages.build_player_index(store,matches_by_id)
+   players=seo_pages.build_player_index(store,matches_by_id,
+                                        extra_events=event_rows)
    SEO_CONTEXT_CACHE.update(at=time.time(),data=(matches,matches_by_id,teams,leagues,players))
    return matches,matches_by_id,teams,leagues,players,store
  def serve_match_page(self,match_id):
@@ -1028,7 +1032,12 @@ class Handler(SimpleHTTPRequestHandler):
   slot=players.get(player_id)
   if not slot:
    return self.send_text(seo_pages.render_not_found(base,'لاعب'),'text/html; charset=utf-8',status=404)
-  profile=player_data_module.build_player_profile(store,matches_by_id,slot['name'],slot['team'])
+  # Audit cycle 121: an events-only scorer's profile comes from the
+  # stored goal events — without them build_player_profile returns
+  # None and the page 404s even with a slot.
+  with connect() as _c:
+   extra=_events_table_rows(_c,player=slot['name'],team=slot['team'])
+  profile=player_data_module.build_player_profile(store,matches_by_id,slot['name'],slot['team'],extra_events=extra)
   if profile is None:
    return self.send_text(seo_pages.render_not_found(base,'لاعب'),'text/html; charset=utf-8',status=404)
   rated=[]
