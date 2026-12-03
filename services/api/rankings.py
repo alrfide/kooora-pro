@@ -1,7 +1,59 @@
 """Evidence-based football rankings from locally stored finished matches and events."""
 from __future__ import annotations
 
+import re
+from datetime import date
+
 FINAL_STATUSES = {"FT", "AET", "PEN"}
+
+_SEASON_RE = re.compile(r"^(\d{4})(?:[-/](\d{2}))?$")
+
+
+def current_season_start(today=None):
+    """Start year of the season ``today`` falls in.
+
+    A football season runs 1 July – 30 June, so December 2026
+    belongs to the 2026-27 season and March 2026 to 2025-26.
+    """
+    today = today or date.today()
+    return today.year if today.month >= 7 else today.year - 1
+
+
+def season_label(start_year):
+    """'2026-27' for the season starting in July 2026."""
+    return f"{start_year:04d}-{(start_year + 1) % 100:02d}"
+
+
+def parse_season(value, today=None):
+    """Resolve a ``season`` query value to kickoff bounds.
+
+    Returns ``(start_iso, end_iso)`` — matches with kickoff in
+    ``[start, end)`` — or ``None`` for ``'all'`` (every stored
+    season, the pre-cycle-116 behaviour). The default (empty or
+    ``'current'``) is the current season. Accepted forms: ``YYYY``
+    (``2026``), ``YYYY-YY`` / ``YYYY/YY`` (``2026-27``). Anything
+    else raises ValueError; a pair whose suffix does not follow the
+    start year (``2026-28``) is rejected too. A match with no
+    kickoff date cannot be placed in a season, so scoped queries
+    exclude it — only ``'all'`` counts it.
+    """
+    raw = str(value or "").strip().lower()
+    if raw in ("", "current"):
+        start = current_season_start(today)
+    elif raw == "all":
+        return None
+    else:
+        match = _SEASON_RE.match(raw)
+        if not match:
+            raise ValueError(
+                "season must be YYYY, YYYY-YY, current, or all")
+        start = int(match.group(1))
+        suffix = match.group(2)
+        if suffix is not None and int(suffix) != (start + 1) % 100:
+            raise ValueError(
+                "season must be YYYY, YYYY-YY, current, or all")
+    return (f"{start:04d}-07-01", f"{start + 1:04d}-07-01")
+
 
 
 def _valid_score(match):

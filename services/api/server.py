@@ -1713,7 +1713,8 @@ class Handler(SimpleHTTPRequestHandler):
      return self.send_json(payload)
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},422)
   if p.path=='/api/stats/rankings':
-   from services.api.rankings import rank_players, rank_teams
+   from services.api.rankings import (parse_season, rank_players,
+                                     rank_teams, season_label)
    kind=q.get('type',['team'])[0].strip().lower()
    metric=q.get('metric',['points' if kind=='team' else 'goals'])[0].strip().lower()
    league=q.get('league',[''])[0].strip() or q.get('league_id',[''])[0].strip()
@@ -1725,25 +1726,41 @@ class Handler(SimpleHTTPRequestHandler):
    # values keep the old exact comparison.
    _slug=espn_provider.resolve_league(league) if league else None
    if _slug:league=espn_provider.LEAGUES[_slug][0]
+   # Audit cycle 116: the ranking mixed every stored season — live
+   # Bundesliga counted 1,323 finished matches (Bayern 136 played /
+   # 314 points, duplicate spellings as separate rows) while the
+   # live standings show 18 teams. `season` now defaults to the
+   # current season (1 July – 30 June, by kickoff date); `season=all`
+   # keeps the old all-seasons behaviour explicitly. A match with no
+   # kickoff date cannot be placed in a season, so scoped queries
+   # exclude it. The endpoint is API-only (the frontend never calls
+   # it), so the default change touches no rendered page.
+   try:_window=parse_season(q.get('season',[''])[0])
+   except ValueError as exc:return self.send_json({'error':str(exc)},400)
+   _season_label='all' if _window is None else season_label(int(_window[0][:4]))
+   _date_sql="";_date_params=()
+   if _window is not None:
+    _date_sql=" AND m.kickoff>=? AND m.kickoff<?"
+    _date_params=(_window[0],_window[1])
    # Neon quota fix (cycle 17): both kinds read the whole matches or
    # events table per call; cache per params.
-   _kk=f"int:rankings:{kind}:{metric}:{league}:{q.get('limit',[''])[0]}"
+   _kk=f"int:rankings:{kind}:{metric}:{league}:{_season_label}:{q.get('limit',[''])[0]}"
    _kh=APP_CACHE.get(_kk)
    if isinstance(_kh,dict):return self.send_json(_kh)
    if kind=='team':
     with connect() as c:
-     matches=[dict(r) for r in c.execute("SELECT l.name AS league,ht.id AS home_id,ht.name AS home,at.id AS away_id,at.name AS away,m.status,m.home_score,m.away_score FROM matches m JOIN teams ht ON ht.id=m.home_id JOIN teams at ON at.id=m.away_id LEFT JOIN leagues l ON l.id=m.league_id WHERE (?='' OR l.name=? OR l.id=?)",(league,league,league))]
+     matches=[dict(r) for r in c.execute("SELECT l.name AS league,ht.id AS home_id,ht.name AS home,at.id AS away_id,at.name AS away,m.status,m.home_score,m.away_score FROM matches m JOIN teams ht ON ht.id=m.home_id JOIN teams at ON at.id=m.away_id LEFT JOIN leagues l ON l.id=m.league_id WHERE (?='' OR l.name=? OR l.id=?)"+_date_sql,(league,league,league)+_date_params)]
     try:result=rank_teams(matches,metric)
     except ValueError as exc:return self.send_json({'error':str(exc)},400)
    elif kind=='player':
     try:limit=min(100,max(1,int(q.get('limit',['50'])[0])))
     except ValueError:return self.send_json({'error':'limit must be an integer'},400)
     with connect() as c:
-     events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id LEFT JOIN leagues l ON l.id=m.league_id WHERE m.status IN ('FT','AET','PEN') AND (?='' OR l.name=? OR l.id=?)",(league,league,league))]
+     events=[dict(r) for r in c.execute("SELECT e.player,e.type,e.team,e.match_id FROM events e JOIN matches m ON m.id=e.match_id LEFT JOIN leagues l ON l.id=m.league_id WHERE m.status IN ('FT','AET','PEN') AND (?='' OR l.name=? OR l.id=?)"+_date_sql,(league,league,league)+_date_params)]
     try:result=rank_players(events,metric,limit)
     except ValueError as exc:return self.send_json({'error':str(exc)},400)
    else:return self.send_json({'error':'type must be team or player'},400)
-   result.update({'league_filter':league or None,'ranking_type':kind})
+   result.update({'league_filter':league or None,'ranking_type':kind,'season':_season_label})
    APP_CACHE.set(_kk,result,INTELLIGENCE_TTL)
    return self.send_json(result)
   if p.path=='/api/stats/top-scorers':
