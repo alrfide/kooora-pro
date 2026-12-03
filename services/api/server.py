@@ -1285,8 +1285,16 @@ class Handler(SimpleHTTPRequestHandler):
    entity_type=p.path.rsplit('/',1)[-1][:-1]
    try:
     limit=min(100,max(1,int(q.get('limit',['50'])[0]))); offset=max(0,int(q.get('offset',['0'])[0]))
-    return self.send_json(GlobalDataHub(CANONICAL_DB).search(entity_type,q.get('q',[''])[0],limit,offset,
-        q.get('team_id',[None])[0],q.get('league_id',[None])[0]))
+    # Audit cycle 118: `league` is an alias for `league_id` (cycles
+    # 113/114/115 convention — league wins when both are present), and
+    # the hub search gets the primary store so the league filter can
+    # derive team-to-league links from stored matches instead of
+    # silently ignoring the filter (teams) or matching nothing
+    # (players, transfer-records only).
+    league_param=(q.get('league',[''])[0].strip()
+                  or q.get('league_id',[''])[0].strip()) or None
+    return self.send_json(GlobalDataHub(CANONICAL_DB, primary_connect=connect).search(entity_type,q.get('q',[''])[0],limit,offset,
+        q.get('team_id',[None])[0],league_param))
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
   if p.path=='/api/hub/transfers':
    try:

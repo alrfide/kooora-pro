@@ -34,7 +34,10 @@ mode the canonical store holds no league entities at all
 hub/teams ignores league_id entirely and returns all teams).
 Resolving a league name there needs canonical league entities
 plus team-to-league links — a data-model job, not a parameter
-alias — so the hub is left untouched here.
+alias — so the hub is left untouched here. Resolved in audit
+cycle 118 (tests/integration/test_hub_league_filter.py): the hub
+derives team-to-league links from stored matches and seeds
+canonical league entities from the primary leagues table.
 """
 import json
 import os

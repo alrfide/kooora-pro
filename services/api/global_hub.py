@@ -3,15 +3,133 @@ from __future__ import annotations
 import time
 from datetime import date
 from services.api.persistence import CanonicalStore
+from services.api.providers import espn as espn_provider
+from services.api.providers.identity import team_key
+
+
+def _stored_league_id(value):
+    """Mirror of server._stored_league_id: resolve a slug, display name
+    or stored league id to the stored id ('league:<canonical-name>').
+
+    Unresolvable values keep the old exact comparison (no new error
+    mode): they match no stored match row, so a league filter on them
+    is honestly empty instead of silently unfiltered.
+    """
+    if not value:
+        return None
+    slug = espn_provider.resolve_league(str(value).strip())
+    if slug:
+        return ('league:'
+                + espn_provider.LEAGUES[slug][0].lower().replace(' ', '-'))
+    return str(value).strip()
 
 
 class GlobalDataHub:
-    def __init__(self, database_path=None, *, backend=None, dsn=None):
+    def __init__(self, database_path=None, *, backend=None, dsn=None,
+                 primary_connect=None):
         self.store = CanonicalStore(database_path, backend=backend, dsn=dsn)
+        # Callable returning a primary-store connection context manager
+        # (server.connect); None keeps the old transfer-only behaviour.
+        self._primary_connect = primary_connect
+
+    def _league_team_keys(self, stored_league_id):
+        """Canonical team keys playing in one stored league, derived
+        from stored matches (audit cycle 118).
+
+        The primary store's matches table carries league_id plus
+        home/away team ids — the same real data the club hubs read —
+        so a league filter needs no canonical league entities and no
+        team-to-league table of its own. Identity is the canonical
+        team_key, so spelling variants ('Inter' in Serie A matches vs
+        canonical 'Internazionale') resolve to one club, as they do
+        in team_hub. None when no primary store is wired.
+        """
+        if self._primary_connect is None:
+            return None
+        with self._primary_connect() as c:
+            rows = c.execute(
+                """SELECT DISTINCT t.name FROM matches m
+                   JOIN teams t ON t.id = m.home_id WHERE m.league_id=?
+                   UNION
+                   SELECT DISTINCT t.name FROM matches m
+                   JOIN teams t ON t.id = m.away_id WHERE m.league_id=?""",
+                (stored_league_id, stored_league_id)).fetchall()
+        return {team_key(row[0]) for row in rows}
+
+    def _ensure_league_entities(self):
+        """Seed canonical league entities from the stored primary
+        leagues table (audit cycle 118): /api/hub/leagues was empty
+        because the canonical store holds no league entities at all.
+
+        Idempotent (ensure_entity upserts by id) and best-effort — a
+        seeding failure must never break a search. The entity id is
+        the stored primary id itself ('league:bundesliga'), so
+        /api/hub/leagues/<id> and record_transfer's league validation
+        resolve against the same ids the rest of the API uses.
+        """
+        if self._primary_connect is None:
+            return
+        try:
+            with self._primary_connect() as c:
+                rows = [dict(r) for r in c.execute(
+                    'SELECT id, name, country FROM leagues ORDER BY name')]
+            for row in rows:
+                self.store.ensure_entity(
+                    'league', row['name'],
+                    {'country': row.get('country') or '',
+                     'source': 'stored-catalogue'},
+                    entity_id=row['id'])
+        except Exception:
+            pass
+
+    def _all_entities(self, entity_type, query=''):
+        """Page the whole catalogue (search_entities clamps each page
+        to 100 rows); used when a filter must apply to every row, not
+        one alphabetical window — the same pattern team_hub uses for
+        squads (cycle 29 regression: a single 100-row window hid most
+        clubs' players)."""
+        items, offset = [], 0
+        while True:
+            page, total = self.store.search_entities(
+                entity_type, query, limit=100, offset=offset)
+            items.extend(page)
+            offset += len(page)
+            if not page or offset >= total:
+                break
+        return items
 
     def search(self, entity_type, query='', limit=50, offset=0, team_id=None, league_id=None):
         if entity_type not in {'league','team','player'}:
             raise ValueError('entity_type must be league, team or player')
+        if entity_type == 'league':
+            self._ensure_league_entities()
+        if league_id and entity_type in {'team', 'player'}:
+            keys = self._league_team_keys(_stored_league_id(league_id))
+            if keys is not None:
+                items = self._all_entities(entity_type, query)
+                if entity_type == 'team':
+                    def _in_league(item):
+                        attrs = item.get('attributes') or {}
+                        names = [item.get('display_name')]
+                        names.extend(attrs.get('aliases') or [])
+                        return any(team_key(n) in keys
+                                   for n in names if n)
+                    items = [it for it in items if _in_league(it)]
+                else:
+                    transfer_ids = self.store.search_transfer_player_ids(
+                        team_id, league_id)
+                    items = [it for it in items
+                             if team_key((it.get('attributes') or {})
+                                         .get('team')) in keys
+                             or it['id'] in transfer_ids]
+                total = len(items)
+                limit = max(1, min(int(limit), 100))
+                offset = max(0, int(offset))
+                return {'items': items[offset:offset + limit], 'total': total,
+                        'limit': limit, 'offset': offset,
+                        'entity_type': entity_type,
+                        'filters': {'team_id': team_id,
+                                    'league_id': league_id}}
         items,total=self.store.search_entities(entity_type,query,limit,offset)
         if entity_type == 'player' and (team_id or league_id):
             matching=self.store.search_transfer_player_ids(team_id,league_id)
