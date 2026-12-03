@@ -243,6 +243,11 @@ class ShortFormHubTests(unittest.TestCase):
                 ('espn-sf-10', 'Real Sociedad', 'Athletic Bilbao', 'La Liga'),
                 ('espn-sf-11', 'Manchester United', 'Liverpool', 'Premier League'),
                 ('espn-sf-12', 'Newcastle United', 'Brighton', 'Premier League'),
+                # Paris: 'Paris FC' shares the 'paris' token with PSG,
+                # so bare 'paris' must stay ambiguous — while 'psg'
+                # (initials of Paris Saint-Germain) resolves uniquely.
+                ('espn-sf-13', 'Paris Saint-Germain', 'Marseille', 'Ligue 1'),
+                ('espn-sf-14', 'Paris FC', 'Toulouse', 'Ligue 1'),
             ]
             for mid, home, away, league in fixtures:
                 server.save_match(c, _match(mid, home, away, 2, 1,
@@ -273,10 +278,16 @@ class ShortFormHubTests(unittest.TestCase):
         # 'city' is shared by Manchester/Leicester City, 'real' by
         # Real Madrid/Sociedad, 'united' by Manchester/Newcastle
         # United — guessing one would send users to the wrong club.
-        for ref in ('city', 'real', 'united'):
+        # 'paris' is shared by Paris FC and Paris Saint-Germain.
+        for ref in ('city', 'real', 'united', 'paris'):
             with self.subTest(ref=ref):
                 self.assertIsNone(build_team_hub(self.store.connect,
                                                  self.canonical_path, ref))
+
+    def test_initialism_resolves_uniquely(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'psg')
+        self.assertIsNotNone(hub, '/psg/ hub 404')
+        self.assertEqual(hub['team']['name'], 'Paris Saint-Germain')
 
     def test_exact_paths_still_win(self):
         hub = build_team_hub(self.store.connect, self.canonical_path, 'team:as-roma')

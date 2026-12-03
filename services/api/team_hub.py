@@ -93,12 +93,23 @@ def find_team(connect: Callable, team_ref: str):
         # 'united' shared by clubs with DIFFERENT keys stays
         # unresolved instead of guessing the wrong club.
         ref_tokens = set(team_key(ref.removeprefix('team:')).split())
+        rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
         if ref_tokens:
-            rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
             matches = [dict(r) for r in rows
                        if ref_tokens <= set(team_key(r['name']).split())]
             if len({team_key(m['name']) for m in matches}) == 1:
                 return matches[0]
+        # Initialism resolution (cycle 103): 'psg' for
+        # 'Paris Saint-Germain' — the ref is the initials of one
+        # club's canonical tokens. Resolve ONLY when exactly one
+        # stored club's initials match, so a bare 'fc'/'ac' shared
+        # by many clubs never guesses.
+        ref_key = team_key(ref.removeprefix('team:'))
+        if ' ' not in ref_key and len(ref_key) >= 2:
+            initialed = [dict(r) for r in rows
+                         if ''.join(t[:1] for t in team_key(r['name']).split()) == ref_key]
+            if len(initialed) == 1:
+                return initialed[0]
         return None
 
 
