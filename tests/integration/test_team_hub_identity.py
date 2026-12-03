@@ -229,6 +229,12 @@ class ShortFormHubTests(unittest.TestCase):
                 ('espn-sf-3', 'Feyenoord Rotterdam', 'FC Utrecht', 'Eredivisie'),
                 ('espn-sf-4', 'Borussia Dortmund', 'RB Leipzig', 'German Bundesliga'),
                 ('espn-sf-5', 'Bayer Leverkusen', 'VfL Wolfsburg', 'German Bundesliga'),
+                # Live store holds Leverkusen under TWO spellings as
+                # separate rows ('Bayer Leverkusen' + 'Bayer 04
+                # Leverkusen', same team_key) — the first fix 404'd
+                # 'leverkusen' because the two-row match looked
+                # ambiguous; both rows are one club.
+                ('espn-sf-5b', 'Bayer 04 Leverkusen', 'Eintracht Frankfurt', 'German Bundesliga'),
                 ('espn-sf-6', 'FC Porto', 'SL Benfica', 'Primeira Liga'),
                 # Ambiguous short forms: each is shared by two clubs.
                 ('espn-sf-7', 'Manchester City', 'Chelsea', 'Premier League'),
@@ -253,7 +259,15 @@ class ShortFormHubTests(unittest.TestCase):
             with self.subTest(ref=ref):
                 hub = build_team_hub(self.store.connect, self.canonical_path, ref)
                 self.assertIsNotNone(hub, f'/{ref}/ hub 404')
-                self.assertEqual(hub['team']['name'], expected)
+                if ref == 'leverkusen':
+                    # Either stored spelling is a valid resolution
+                    # (same team_key); the hub aggregates both
+                    # variants' matches.
+                    self.assertIn(hub['team']['name'],
+                                  ('Bayer Leverkusen', 'Bayer 04 Leverkusen'))
+                    self.assertEqual(hub['stats']['played'], 2)
+                else:
+                    self.assertEqual(hub['team']['name'], expected)
 
     def test_ambiguous_short_forms_stay_unresolved(self):
         # 'city' is shared by Manchester/Leicester City, 'real' by

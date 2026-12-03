@@ -84,16 +84,20 @@ def find_team(connect: Callable, team_ref: str):
         # (prefix), 'ajax' for 'Ajax Amsterdam' (city suffix),
         # 'dortmund' for 'Borussia Dortmund' (sponsor-style prefix).
         # team_key equality alone misses these because the extra
-        # tokens are not generic. Resolve ONLY when exactly one
-        # stored club matches, so a bare 'city'/'real'/'united'
-        # shared by several clubs stays unresolved instead of
-        # guessing the wrong club.
+        # tokens are not generic. Resolve ONLY when the matching rows
+        # share ONE canonical team_key — they are then variant
+        # spellings of a single club ('Bayer Leverkusen' +
+        # 'Bayer 04 Leverkusen' both key 'bayer leverkusen', verified
+        # live: the first fix 404'd 'leverkusen' because the
+        # two-row match looked ambiguous). A bare 'city'/'real'/
+        # 'united' shared by clubs with DIFFERENT keys stays
+        # unresolved instead of guessing the wrong club.
         ref_tokens = set(team_key(ref.removeprefix('team:')).split())
         if ref_tokens:
             rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
             matches = [dict(r) for r in rows
                        if ref_tokens <= set(team_key(r['name']).split())]
-            if len(matches) == 1:
+            if len({team_key(m['name']) for m in matches}) == 1:
                 return matches[0]
         return None
 
