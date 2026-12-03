@@ -10,12 +10,15 @@
 #   (ب) تشغيل عامل توصيل Web Push في الخلفية إن وُجدت مفاتيح VAPID.
 #   (ج) حلقة صيانة داخل العملية (Phase 2 — ميزانية ESPN مخفّضة):
 #       أول مرور في الخلفية: بعد نفس قصير لإقلاع الخادم، يُستورد
-#       football.json التاريخي (CC0) أولاً، ثم OpenLigaDB، ثم إثراء
-#       اللاعبين — كلها بأولوية منخفضة (nice) ولا تعطّل إقلاع الخادم.
+#       football.json التاريخي (CC0) أولاً، ثم OpenLigaDB، ثم نافذة
+#       ESPN ‏7 أيام للوراء (لاستعادة تشكيلات الأندية من التشكيلات
+#       المخزنة بعد أي إعادة إقلاع تمسح المخزن المؤقت — الدورة 102)،
+#       ثم إثراء اللاعبين — كلها بأولوية منخفضة (nice) ولا تعطّل
+#       إقلاع الخادم.
 #       ثم كل 30 دقيقة: نافذة ESPN القريبة فقط (اليوم وغداً)،
-#       وكل 6 ساعات: النافذة الكاملة + OpenLigaDB،
+#       وكل 6 ساعات: النافذة الكاملة (−7..+7 أيام) + OpenLigaDB،
 #       وكل 7 أيام: دفعة TheSportsDB الوصفية.
-#       الميزانية: ≈3,080 طلب ESPN/يوم بدل ≈23,232 (التفاصيل في
+#       الميزانية: ≈3,432 طلب ESPN/يوم بدل ≈23,232 (التفاصيل في
 #       docs/PROVIDERS.md). كل المزامنات Idempotent — لا تكرار.
 #   (د) تشغيل خادم الـAPI في المقدمة على $PORT (تحقنه المنصة).
 # فشل أي مزامنة لا يمنع إقلاع الخادم أبداً: يخدم ما لديه (بيانات
@@ -128,6 +131,14 @@ python3 -c 'import sys; sys.path.append("services/api"); import server; server.i
     nice -n 10 python3 services/workers/sync_football_json.py >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true
+    # Cycle 102 (2026-12-03): a container restart wipes the ephemeral
+    # sqlite store, and squads are derived from persisted ESPN lineups —
+    # with the old 3-day-back window a club that had not played in 3 days
+    # (Inter, PSG after the Dec-2 restart) showed an empty squad until it
+    # played again. Fetch 7 days back in the first pass (and in the 6 h
+    # tick below) so the next sync_player_data restores every club that
+    # played within the last week, ~1 h after a restart.
+    nice -n 10 python3 services/workers/sync_espn.py --days-back 7 >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
   fi
   TICK=0
@@ -136,13 +147,16 @@ python3 -c 'import sys; sys.path.append("services/api"); import server; server.i
     TICK=$((TICK+1))
     # Every 30 min: RECENT ESPN window only (today..tomorrow =
     # 2 days x 22 leagues = 44 calls) + player enrichment. The full
-    # 11-day window is no longer re-fetched on this cadence.
+    # 15-day window is no longer re-fetched on this cadence.
     nice -n 10 python3 services/workers/sync_espn.py --days-back 0 --days-forward 1 >/dev/null 2>&1 || true
     nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true
-    # Every 6 h (12 ticks): full ESPN window (242 calls) + OpenLigaDB.
-    # Postgres mode: Actions run the full window — skip in-container.
+    # Every 6 h (12 ticks): full ESPN window, 7 days back (15 x 22 =
+    # 330 calls) + OpenLigaDB. Cycle 102: back 7, not the old default
+    # back 3, so a post-restart refill reaches clubs whose last match
+    # was up to a week ago (Inter/PSG case). Postgres mode: Actions
+    # run the full window — skip in-container.
     if [ "$POSTGRES_MODE" -eq 0 ] && [ $((TICK % 12)) -eq 0 ]; then
-      nice -n 10 python3 services/workers/sync_espn.py >/dev/null 2>&1 || true
+      nice -n 10 python3 services/workers/sync_espn.py --days-back 7 >/dev/null 2>&1 || true
       nice -n 10 python3 services/workers/sync_openligadb.py >/dev/null 2>&1 || true
     fi
     # Every 7 days (336 ticks): TheSportsDB club metadata batch.

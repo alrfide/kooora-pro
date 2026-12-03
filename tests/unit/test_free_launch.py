@@ -81,5 +81,72 @@ class FreeLaunchBootOrderTests(unittest.TestCase):
         self.assertFalse(_initial_sync_is_backgrounded(old))
 
 
+def _first_pass_block(text: str) -> str:
+    """The boot first-pass body (sleep 20 … TICK=0) of start-free.sh."""
+    m = re.search(r"sleep 20\n(.*?)\n  TICK=0", text, re.DOTALL)
+    return m.group(1) if m else ""
+
+
+def _six_hour_block(text: str) -> str:
+    """The every-6-hours (TICK % 12) body of start-free.sh."""
+    m = re.search(r"TICK % 12\)\) -eq 0 \]; then\n(.*?)\n    fi", text, re.DOTALL)
+    return m.group(1) if m else ""
+
+
+class FreeLaunchSevenDayWindowTests(unittest.TestCase):
+    """Cycle 102 (2026-12-03): the ESPN window reaches 7 days back.
+
+    A container restart wipes the ephemeral sqlite store, and club squads
+    are derived from persisted ESPN lineups — with the old 3-day-back
+    window a club that had not played in 3 days showed an empty squad
+    until it played again. After the Dec-2 restart Inter and PSG (last
+    matches 4+ days back) had squad 0 while Arsenal (played Dec 2) had
+    21. The boot first pass and the 6 h tick must therefore fetch 7 days
+    back, so the following player-enrichment pass restores every club
+    that played within the last week. The hot 30-min cadence stays
+    recent-only (today..tomorrow) — widening it would burn the budget.
+    """
+
+    def test_boot_first_pass_fetches_seven_day_window_before_enrichment(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _first_pass_block(text)
+        self.assertIn("services/workers/sync_espn.py --days-back 7", block,
+                      "boot first pass must fetch a 7-day-back ESPN window (cycle 102)")
+        self.assertLess(block.index("sync_espn.py --days-back 7"),
+                        block.index("sync_player_data.py"),
+                        "the 7-day fetch must run BEFORE player enrichment in the first pass")
+
+    def test_six_hour_tick_uses_seven_day_window(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        block = _six_hour_block(text)
+        self.assertIn("services/workers/sync_espn.py --days-back 7", block,
+                      "6 h tick must fetch the full window 7 days back (cycle 102)")
+
+    def test_thirty_min_tick_stays_recent_only(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        # Exactly one recent-only fetch: the hot 30-min cadence must not
+        # be widened along with the cold 6 h / boot windows.
+        self.assertEqual(
+            text.count("services/workers/sync_espn.py --days-back 0 --days-forward 1"), 1,
+            "30-min tick must stay on the recent window (today..tomorrow)")
+
+    def test_predicates_reject_three_day_window(self):
+        old_first = (
+            '  sleep 20\n'
+            '  if [ "$POSTGRES_MODE" -eq 0 ]; then\n'
+            '    nice -n 10 python3 services/workers/sync_thesportsdb.py >/dev/null 2>&1 || true\n'
+            '    nice -n 10 python3 services/workers/sync_player_data.py >/dev/null 2>&1 || true\n'
+            '  fi\n'
+            '  TICK=0\n'
+        )
+        self.assertNotIn("sync_espn.py --days-back 7", _first_pass_block(old_first))
+        old_six = (
+            'if [ "$POSTGRES_MODE" -eq 0 ] && [ $((TICK % 12)) -eq 0 ]; then\n'
+            '      nice -n 10 python3 services/workers/sync_espn.py >/dev/null 2>&1 || true\n'
+            '    fi\n'
+        )
+        self.assertNotIn("sync_espn.py --days-back 7", _six_hour_block(old_six))
+
+
 if __name__ == "__main__":
     unittest.main()

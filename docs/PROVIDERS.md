@@ -124,12 +124,18 @@ deployment loop (`infra/docker/start-free.sh`) splits the cadence:
 | Sync | Window | Calls/run | Cadence | Calls/day |
 |---|---|---|---|---|
 | ESPN recent | today..tomorrow (2 days × 22) | 44 | every 30 min | 2,112 |
-| ESPN full window | −3..+7 days (11 × 22) | 242 | every 6 h | 968 |
+| ESPN full window | −7..+7 days (15 × 22) | 330 | every 6 h | 1,320 |
 | OpenLigaDB | 2 season files | 2 | every 6 h (+ first pass) | ~8 |
 | football.json | 20 static files | 20 | first pass after boot | ~20 |
 | TheSportsDB | per-club batch | ~2/club | every 7 days | — |
 
-**Scheduled ESPN total ≈ 3,080 calls/day — an ~87% cut.** Live-day
+**Scheduled ESPN total ≈ 3,432 calls/day — an ~85% cut.** The 7-day-back
+window (cycle 102, 2026-12-03) exists so a container restart — which wipes
+the ephemeral sqlite store — restores club squads (derived from persisted
+ESPN lineups) for every club that played within the last week, instead of
+only the last 3 days: after the Dec-2 restart Inter and PSG showed empty
+squads because their last matches were 4+ days back. The boot first pass
+fetches the same 7-day window before the player-enrichment pass. Live-day
 freshness does not depend on the loop: the gateway's own
 stale-while-revalidate refresh serves `/api/matches` and is bounded
 by traffic, and finished days (immutable) are never re-fetched by
