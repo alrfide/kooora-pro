@@ -1161,7 +1161,7 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path.startswith('/api/matches/') and p.path.endswith('/h2h'):
    parts=p.path.strip('/').split('/')
    if len(parts)!=4:return self.send_json({'error':'invalid match route'},404)
-   match_id=urllib.parse.unquote(parts[2]);items,_=self.matches();fixture=next((m for m in items if str(m.get('id'))==match_id),None)
+   match_id=urllib.parse.unquote(parts[2]);fixture=self.fixture_for_detail(match_id)
    if not fixture:return self.send_json({'error':'match not found'},404)
    with connect() as c:
     team_ids=c.execute('SELECT home_id,away_id FROM matches WHERE id=?',(match_id,)).fetchone()
@@ -1389,8 +1389,7 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path.startswith('/api/matches/') and p.path.endswith('/center'):
    parts=p.path.strip('/').split('/')
    if len(parts)!=4:return self.send_json({'error':'invalid match centre route'},404)
-   match_id=urllib.parse.unquote(parts[2])
-   items,_=self.matches(); fixture=next((m for m in items if str(m.get('id'))==match_id),None)
+   match_id=urllib.parse.unquote(parts[2]);fixture=self.fixture_for_detail(match_id)
    if not fixture:return self.send_json({'error':'match not found'},404)
    with connect() as c:
     local_events=[dict(r) for r in c.execute('SELECT id,minute,type,detail,team,player,source FROM events WHERE match_id=? ORDER BY minute,id',(match_id,))]
@@ -1410,7 +1409,7 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json(centre)
   if p.path.startswith('/api/matches/'):
    match_id=urllib.parse.unquote(p.path.rsplit('/',1)[-1])
-   items,_=self.matches(); found=next((m for m in items if str(m.get('id'))==match_id),None)
+   found=self.fixture_for_detail(match_id)
    if not found:return self.send_json({'error':'match not found'},404)
    with connect() as c: events=[dict(r) for r in c.execute('SELECT id,minute,type,detail,team,player,source FROM events WHERE match_id=? ORDER BY minute,id',(match_id,))]
    found['events']=events
@@ -1745,7 +1744,10 @@ class Handler(SimpleHTTPRequestHandler):
     _rh=APP_CACHE.get(_rk)
     if isinstance(_rh,dict):return self.send_json(_rh)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
-   if match_id not in matches_by_id:return self.send_json({'error':'match not found'},404)
+   if match_id not in matches_by_id:
+    stored=self.fixture_for_detail(match_id)
+    if stored is None:return self.send_json({'error':'match not found'},404)
+    matches_by_id[match_id]=stored
    rows=ratings_module.match_ratings(CanonicalStore(CANONICAL_DB),matches_by_id,match_id)
    if not rows:return self.send_json({'error':'no persisted player data for this match','note':'Ratings are computed from persisted lineups and events (services/workers/sync_player_data.py).'},404)
    payload={'match_id':match_id,'items':rows,'source':ratings_module.SOURCE,'methodology_version':ratings_module.VERSION}
@@ -1792,7 +1794,10 @@ class Handler(SimpleHTTPRequestHandler):
     _ah=APP_CACHE.get(_ak)
     if isinstance(_ah,dict):return self.send_json(_ah)
    items,_=self.matches(); matches_by_id={str(m.get('id')):m for m in items}
-   if match_id not in matches_by_id:return self.send_json({'error':'match not found'},404)
+   if match_id not in matches_by_id:
+    stored=self.fixture_for_detail(match_id)
+    if stored is None:return self.send_json({'error':'match not found'},404)
+    matches_by_id[match_id]=stored
    result=analytics_module.match_analytics(CanonicalStore(CANONICAL_DB),matches_by_id,match_id)
    if result is None:return self.send_json({'error':'no persisted statistics for this match','note':'Visual analytics are drawn only from persisted team statistics and events (services/workers/sync_player_data.py).'},404)
    if monetization.premium_enabled():
@@ -2594,6 +2599,26 @@ class Handler(SimpleHTTPRequestHandler):
      if PROVIDER_CACHE['items'] is not None:return PROVIDER_CACHE['items'],'api-football-stale-cache'
   with connect() as c:items=[json.loads(r['payload']) for r in c.execute('SELECT payload FROM matches ORDER BY kickoff DESC')]
   return items,'demo' if not API_KEY else 'stored-cache-fallback'
+ def fixture_for_detail(self, match_id):
+  """One fixture for a detail/centre/h2h/analytics lookup.
+
+  The live provider window first — then the stored match payload.
+  Audit cycle 105 (verified live 2026-12-03): the detail handlers
+  resolved the fixture only from the live window, so any stored
+  match older than the window (a hub result from four days ago, a
+  calendar day, a league page) 404'd although the store holds its
+  fixture, events, lineups and statistics and the SEO page renders
+  it. The stored payload is the same shape save_match wrote, so the
+  centre, h2h and analytics paths below need no other change.
+  """
+  items,_=self.matches()
+  fixture=next((m for m in items if str(m.get('id'))==match_id),None)
+  if fixture is not None:return fixture
+  with connect() as c:
+   row=c.execute('SELECT payload FROM matches WHERE id=?',(match_id,)).fetchone()
+  if not row:return None
+  try:return json.loads(row['payload'] or '{}')
+  except (TypeError,ValueError):return None
  def stream(self):
   # Redis Pub/Sub carries invalidation signals only; snapshots are reloaded
   # from the authoritative database.
