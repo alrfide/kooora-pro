@@ -303,6 +303,32 @@ ENGINE=FreeSportsDataEngine(
 PUBLIC_DOMAIN_PLACEHOLDER='kooora.example.com'
 SEO_PLACEHOLDER_BASE='https://kooora.example.com'
 SEO_TTL=env_config.integer('API_CACHE_TTL',20,minimum=0)
+def _search_rank(item,needle):
+ """Relevance rank of one /api/search result against the folded term.
+
+ Daily audit cycle 109 (2026-12-03): the old sort was (type, name), so
+ 'messi' returned Junior Messias before Lionel Messi and a match whose
+ team merely contains the term outranked the player searched for.
+ Ranks: 0 exact full-name match, 1 a whole word equals the term,
+ 2 a word (or the whole name) starts with the term, 3 any other
+ substring match, 4 no name at all. Matches rank on the best of
+ home / away / league. Type and folded name only break ties, so the
+ order stays deterministic.
+ """
+ names=[]
+ if item.get('type')=='match':
+  names=[str(item.get('home') or ''),str(item.get('away') or ''),str(item.get('league') or '')]
+ else:names=[str(item.get('name') or '')]
+ best=4
+ for raw in names:
+  folded=fold_accents(raw).strip()
+  if not folded:continue
+  if folded==needle:rank=0
+  elif needle in folded.split():rank=1
+  elif any(w.startswith(needle) for w in folded.split()) or folded.startswith(needle):rank=2
+  else:rank=3
+  best=min(best,rank)
+ return best
 def public_base_url(host=None,forwarded_proto=None):
  """Resolve the public base URL for canonical / sitemap / robots links.
 
@@ -1111,7 +1137,9 @@ class Handler(SimpleHTTPRequestHandler):
        results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
      except Exception as exc:
       print('Search catalogue fallback unavailable:',type(exc).__name__)
-   results.sort(key=lambda x:(x.get('type',''),str(x.get('name') or x.get('home') or ''),str(x.get('id') or '')))
+   # Relevance first (cycle 109): exact name, then whole-word match, then
+   # word-prefix, then substring; type and folded name only break ties.
+   results.sort(key=lambda x:(_search_rank(x,needle),x.get('type',''),fold_accents(str(x.get('name') or x.get('home') or '')),str(x.get('id') or '')))
    response={'query':term,'type':kind,'items':results[:limit],'total':len(results),'source':source}
    APP_CACHE.set(cache_key,response,SEARCH_CACHE_TTL)
    return self.send_json(response)
