@@ -333,6 +333,11 @@ ANALYTICS_SNIPPET=('<script data-kooora-analytics>(function(){'
 def espn_enabled():
  """Live ESPN mode is opt-in via DATA_PROVIDER=espn; default behaviour is unchanged."""
  return espn_provider.enabled()
+# Match-status groups for /api/matches?status=<group>. Deliberately the
+# same sets the frontend uses (apps/web/app.js LIVE_STATUSES /
+# FINISHED_STATUSES) so the API and the UI agree on what "live" means.
+_LIVE_STATUSES=frozenset({'1H','2H','HT','ET','BT','P','LIVE'})
+_FINISHED_STATUSES=frozenset({'FT','AET','PEN'})
 def provider_mode():
  return 'live' if espn_enabled() else ('api-football' if API_KEY else 'demo')
 def publish_stream_change(reason='data_updated'):
@@ -1113,7 +1118,17 @@ class Handler(SimpleHTTPRequestHandler):
   if p.path=='/api/matches':
    items,source=self.matches(); status=q.get('status',[None])[0]; search=q.get('q',[''])[0].strip(); league=q.get('league',[None])[0]
    date_from=q.get('from',[None])[0]; date_to=q.get('to',[None])[0]
-   if status:items=[m for m in items if str(m.get('status','')).upper()==status.upper()]
+   if status:
+    # Status groups mirror the frontend's own sets (app.js
+    # LIVE_STATUSES / FINISHED_STATUSES): 'live' is 1H/2H/HT/ET/...,
+    # never the literal status 'LIVE', so exact equality alone made
+    # ?status=live return zero items while matches were live
+    # (audit cycle 104). Exact statuses keep exact matching.
+    group=status.strip().upper()
+    if group=='LIVE':items=[m for m in items if str(m.get('status','')).upper() in _LIVE_STATUSES]
+    elif group in ('FINISHED','RESULTS'):items=[m for m in items if str(m.get('status','')).upper() in _FINISHED_STATUSES]
+    elif group=='UPCOMING':items=[m for m in items if str(m.get('status','')).upper() not in _LIVE_STATUSES and str(m.get('status','')).upper() not in _FINISHED_STATUSES]
+    else:items=[m for m in items if str(m.get('status','')).upper()==group]
    if league:items=[m for m in items if m.get('league')==league]
    if search:items=[m for m in items if fold_accents(search) in fold_accents(m.get('home','')+' '+m.get('away','')+' '+m.get('league',''))]
    if date_from:items=[m for m in items if (m.get('kickoff') or '')[:10]>=date_from]
