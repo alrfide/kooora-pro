@@ -1414,7 +1414,7 @@ class Handler(SimpleHTTPRequestHandler):
     else:
      rows=[dict(r) for r in c.execute('SELECT id,match_id,minute,type,detail,team,player,source FROM events ORDER BY rowid DESC LIMIT 200')]
    return self.send_json({'items':rows,'note':None if rows else 'No verified event data is available.'})
-  if p.path.startswith('/api/matches/') and p.path.endswith('/center'):
+  if p.path.startswith('/api/matches/') and p.path.endswith(('/center', '/centre')):
    parts=p.path.strip('/').split('/')
    if len(parts)!=4:return self.send_json({'error':'invalid match centre route'},404)
    match_id=urllib.parse.unquote(parts[2]);fixture=self.fixture_for_detail(match_id)
