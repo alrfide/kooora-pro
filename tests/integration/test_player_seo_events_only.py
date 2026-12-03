@@ -236,6 +236,49 @@ class RenderPlayerPageEventsOnlyTests(unittest.TestCase):
         self.assertNotIn("أهداف مخزّنة", html)
 
 
+class RenderTeamPageEventsOnlyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = CanonicalStore(Path(self.tmp.name) / "canonical.db")
+        self.matches = {"m1": _match_record()}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_events_only_scorer_joins_squad_with_goals(self):
+        _lineup_record(self.store)
+        events = [_extra_event("H. Kane", "Bayern Munich", minute=10),
+                  _extra_event("H. Kane", "Bayern Munich", minute=55)]
+        index = seo_pages.build_player_index(self.store, self.matches,
+                                             extra_events=events)
+        team = {"id": "team:bayern-munich", "slug": "bayern-munich",
+                "name": "Bayern Munich", "country": "Germany",
+                "logo": None, "matches": [self.matches["m1"]],
+                "real_matches": 1, "lastmod": "2026-08-28",
+                "leagues": {"Bundesliga": "Bundesliga"}}
+        html, noindex = seo_pages.render_team_page("", team, index)
+        self.assertFalse(noindex)
+        self.assertIn("التشكيلة (من التشكيلات والأحداث المخزّنة)", html)
+        self.assertIn("H. Kane", html)
+        self.assertIn("0 مشاركة · 2 أهداف", html)
+        # Events-only players are not linked (they do not qualify).
+        self.assertNotIn("/player/h-kane--bayern-munich", html)
+        # The lineup player keeps the old row and link.
+        self.assertIn("/player/d-upamecano--bayern-munich", html)
+
+    def test_lineup_only_team_keeps_old_header(self):
+        _lineup_record(self.store)
+        index = seo_pages.build_player_index(self.store, self.matches)
+        team = {"id": "team:bayern-munich", "slug": "bayern-munich",
+                "name": "Bayern Munich", "country": "Germany",
+                "logo": None, "matches": [self.matches["m1"]],
+                "real_matches": 1, "lastmod": "2026-08-28",
+                "leagues": {"Bundesliga": "Bundesliga"}}
+        html, _ = seo_pages.render_team_page("", team, index)
+        self.assertIn("التشكيلة (من التشكيلات المخزّنة)", html)
+        self.assertNotIn("والأحداث", html)
+
+
 class SitemapExcludesEventsOnlyPlayersTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
