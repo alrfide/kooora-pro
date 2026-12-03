@@ -101,23 +101,47 @@ class NeonTransferGuardTests(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             return exc.code, json.loads(exc.read().decode("utf-8"))
 
+    @staticmethod
+    def _wait_for_seo_rebuild(old_matches, timeout=10.0):
+        """Poll until the background SEO refresh replaces the context."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            data = server.SEO_CONTEXT_CACHE.get("data")
+            if data is not None and data[0] is not old_matches:
+                return True
+            time.sleep(0.05)
+        return False
+
     def test_seo_context_survives_repeated_save_match(self):
         """save_match invalidates the SEO context at most once per TTL
-        window — it must not clear it on every write."""
+        window — it must not clear it on every write.
+
+        Audit cycle 123: invalidation no longer clears the context to
+        None (that forced the next deep-link request to pay a ~13 s
+        synchronous full-scan rebuild); the stale context is served
+        and rebuilt once in the background. The throttle — at most one
+        rebuild per TTL window — is unchanged."""
         server.SEO_CONTEXT_CACHE.update(at=0, data=None, invalidated_at=0.0)
         handler = object.__new__(server.Handler)
         matches1, _by_id, _teams, _leagues, _players, _store = handler._seo_context()
         self.assertGreaterEqual(len(matches1), 2)
         self.assertIsNotNone(server.SEO_CONTEXT_CACHE["data"])
-        # First write after the build opens the throttle window (clears).
+        # First write after the build opens the throttle window: the
+        # context is marked stale but kept, so it is still served.
         with self.store.connect() as connection:
             server.save_match(connection, dict(
                 FIXTURES[0], id="espn-guard-w0",
                 kickoff="2026-11-29T19:00:00Z"), "espn")
-        self.assertIsNone(server.SEO_CONTEXT_CACHE["data"])
-        # Rebuild, then further writes inside the window must NOT clear.
-        matches2, _a, _b, _c, _d, _e = handler._seo_context()
         self.assertIsNotNone(server.SEO_CONTEXT_CACHE["data"])
+        self.assertIs(server.SEO_CONTEXT_CACHE["data"][0], matches1)
+        # The next read serves the stale context at once and rebuilds
+        # it once in the background.
+        served, _a, _b, _c, _d, _e = handler._seo_context()
+        self.assertIs(served, matches1)
+        self.assertTrue(self._wait_for_seo_rebuild(matches1),
+                        "background SEO refresh did not replace the stale context")
+        matches2 = server.SEO_CONTEXT_CACHE["data"][0]
+        # Further writes inside the window must NOT re-invalidate.
         for i in range(3):
             with self.store.connect() as connection:
                 server.save_match(connection, dict(
@@ -125,18 +149,22 @@ class NeonTransferGuardTests(unittest.TestCase):
                     kickoff="2026-11-29T20:00:00Z"), "espn")
         self.assertIsNotNone(server.SEO_CONTEXT_CACHE["data"])
         self.assertIs(server.SEO_CONTEXT_CACHE["data"][0], matches2)
-        # Once the throttle window has passed, the next write clears it.
+        # Once the throttle window has passed, the next write marks it
+        # stale again (data kept, not cleared).
         server.SEO_CONTEXT_CACHE["invalidated_at"] = time.time() - 1000
         with self.store.connect() as connection:
             server.save_match(connection, dict(
                 FIXTURES[0], id="espn-guard-x9",
                 kickoff="2026-11-29T21:00:00Z"), "espn")
-        self.assertIsNone(server.SEO_CONTEXT_CACHE["data"])
+        self.assertIsNotNone(server.SEO_CONTEXT_CACHE["data"])
+        self.assertIs(server.SEO_CONTEXT_CACHE["data"][0], matches2)
         server.SEO_CONTEXT_CACHE.update(at=0, data=None, invalidated_at=0.0)
 
     def test_seo_context_ttl_is_five_minutes(self):
         """A 60 s-old context is reused (old TTL was 30 s); a 301 s-old
-        one is rebuilt. This is the bound that stops a rebuild per
+        one is served stale at once and rebuilt once in the background
+        (audit cycle 123: no synchronous full-scan rebuild on the
+        request path). This is the bound that stops a rebuild per
         deep-link render under crawler traffic."""
         self.assertEqual(server.SEO_CONTEXT_TTL, 300)
         server.SEO_CONTEXT_CACHE.update(at=0, data=None, invalidated_at=0.0)
@@ -147,7 +175,9 @@ class NeonTransferGuardTests(unittest.TestCase):
         self.assertIs(matches2, matches1)
         server.SEO_CONTEXT_CACHE["at"] = time.time() - 301
         matches3, _a, _b, _c, _d, _e = handler._seo_context()
-        self.assertIsNot(matches3, matches1)
+        self.assertIs(matches3, matches1)
+        self.assertTrue(self._wait_for_seo_rebuild(matches1),
+                        "background SEO refresh did not replace the stale context")
         server.SEO_CONTEXT_CACHE.update(at=0, data=None, invalidated_at=0.0)
 
     def test_top_scorers_cached_across_data_change(self):

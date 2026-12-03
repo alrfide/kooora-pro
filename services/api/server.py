@@ -207,6 +207,43 @@ def _spawn_refresh(kind,work):
    with REFRESH_GUARD:REFRESHING[kind]=False
  threading.Thread(target=runner,daemon=True,name=f'kooora-{kind}-refresh').start()
  return True
+# Audit cycle 123: the SEO context (below) gets the same stale-while-
+# revalidate treatment as the provider caches — a stale context is
+# served at once and a single background thread rebuilds it.
+SEO_REFRESH={'busy':False}
+SEO_REFRESH_GUARD=threading.Lock()
+def _rebuild_seo_context():
+ """Rebuild the stored-data SEO context from the stores (full scan).
+
+ Extracted from Handler._seo_context so a background thread can run
+ it; the rebuild itself still takes LOCK, exactly as before.
+ """
+ with LOCK:
+  with connect() as c:
+   matches=seo_pages.load_matches(c)
+   teams=seo_pages.build_team_directory(c,matches)
+   leagues=seo_pages.build_league_directory(c,matches)
+   # Audit cycle 121: rows for players known only from stored goal
+   # events, so their SEO pages resolve (the index seeds them).
+   event_rows=_events_table_rows(c)
+  matches_by_id={str(m.get('id')):m for m in matches}
+  store=CanonicalStore(CANONICAL_DB)
+  players=seo_pages.build_player_index(store,matches_by_id,
+                                       extra_events=event_rows)
+  SEO_CONTEXT_CACHE.update(at=time.time(),data=(matches,matches_by_id,teams,leagues,players))
+  return matches,matches_by_id,teams,leagues,players,store
+def _spawn_seo_refresh():
+ """Start one background SEO-context rebuild; False if one runs."""
+ with SEO_REFRESH_GUARD:
+  if SEO_REFRESH['busy']:return False
+  SEO_REFRESH['busy']=True
+ def runner():
+  try:_rebuild_seo_context()
+  except Exception as e:print('seo background refresh error:',e)
+  finally:
+   with SEO_REFRESH_GUARD:SEO_REFRESH['busy']=False
+ threading.Thread(target=runner,daemon=True,name='kooora-seo-refresh').start()
+ return True
 def _refresh_espn_cache():
  out=espn_provider.fetch_fixtures(espn_provider.configured_leagues(),ESPN_DAYS_BACK,ESPN_DAYS_FORWARD)
  ESPN_CACHE.update(at=time.time(),items=out,error=None)
@@ -510,12 +547,15 @@ def _persist_record_events(c, m, source):
                        e.get('team'), e.get('player'), ev_source))
 
 def save_match(c,m,source):
- # Throttled invalidation: clearing on every write defeated the cache
- # outright (see SEO_CONTEXT_TTL note above). At most one clear per
- # TTL window; the context rebuilds at most once per window after that.
+ # Throttled invalidation: marking stale at most once per TTL window.
+ # Audit cycle 123: the context is no longer cleared to None here —
+ # clearing forced the next deep-link request to pay a ~13 s
+ # synchronous full-scan rebuild; the stale context is now served
+ # at once and rebuilt once in the background (_seo_context), while
+ # the throttle still bounds rebuilds to one per TTL window.
  now=time.time()
  if now-SEO_CONTEXT_CACHE.get('invalidated_at',0)>=SEO_CONTEXT_TTL:
-  SEO_CONTEXT_CACHE['data']=None; SEO_CONTEXT_CACHE['invalidated_at']=now
+  SEO_CONTEXT_CACHE['invalidated_at']=now
  lid='league:'+str(m.get('league','Unknown')).lower().replace(' ','-'); hid='team:'+str(m['home']).lower().replace(' ','-'); aid='team:'+str(m['away']).lower().replace(' ','-')
  c.execute('INSERT OR IGNORE INTO leagues VALUES(?,?,?)',(lid,m.get('league','Unknown'),m.get('country','')))
  c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(hid,m['home'],m.get('country',''))); c.execute('INSERT OR IGNORE INTO teams(id,name,country) VALUES(?,?,?)',(aid,m['away'],m.get('country','')))
@@ -936,25 +976,24 @@ class Handler(SimpleHTTPRequestHandler):
   expiry, and invalidated by save_match() at most once per TTL window
   (throttled: the old per-write clear defeated the cache outright and
   rebuilt a full-table scan on every deep-link render — Neon quota
-  diagnosis, audit cycle 17, 2026-11-30)."""
+  diagnosis, audit cycle 17, 2026-11-30).
+
+  Audit cycle 123: stale-while-revalidate, same bounds. A stale
+  context is served at once and rebuilt once in the background
+  (_spawn_seo_refresh), so the first deep-link hit after expiry no
+  longer pays the full-scan rebuild on the request path (~13 s live,
+  cycle 121 measurement). Only a cold cache (no data at all, e.g.
+  boot) still rebuilds synchronously. Rebuild frequency is unchanged
+  — at most one per TTL window — and pages stay at most
+  SEO_CONTEXT_TTL stale, as before."""
   cached=SEO_CONTEXT_CACHE['data']
-  if cached is not None and time.time()-SEO_CONTEXT_CACHE['at']<SEO_CONTEXT_TTL:
+  if cached is not None:
+   fresh=(time.time()-SEO_CONTEXT_CACHE['at']<SEO_CONTEXT_TTL
+          and SEO_CONTEXT_CACHE['at']>=SEO_CONTEXT_CACHE.get('invalidated_at',0.0))
+   if not fresh:_spawn_seo_refresh()
    matches,matches_by_id,teams,leagues,players=cached
    return matches,matches_by_id,teams,leagues,players,CanonicalStore(CANONICAL_DB)
-  with LOCK:
-   with connect() as c:
-    matches=seo_pages.load_matches(c)
-    teams=seo_pages.build_team_directory(c,matches)
-    leagues=seo_pages.build_league_directory(c,matches)
-    # Audit cycle 121: rows for players known only from stored goal
-    # events, so their SEO pages resolve (the index seeds them).
-    event_rows=_events_table_rows(c)
-   matches_by_id={str(m.get('id')):m for m in matches}
-   store=CanonicalStore(CANONICAL_DB)
-   players=seo_pages.build_player_index(store,matches_by_id,
-                                        extra_events=event_rows)
-   SEO_CONTEXT_CACHE.update(at=time.time(),data=(matches,matches_by_id,teams,leagues,players))
-   return matches,matches_by_id,teams,leagues,players,store
+  return _rebuild_seo_context()
  def serve_match_page(self,match_id):
   base=self.request_base()
   matches,matches_by_id,teams,leagues,players,store=self._seo_context()
