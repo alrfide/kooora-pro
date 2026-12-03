@@ -183,6 +183,14 @@ SEO_CONTEXT_CACHE={'at':0,'data':None,'invalidated_at':0.0}
 # bound: SEO pages and derived boards may be at most 5 minutes stale.
 SEO_CONTEXT_TTL=300
 INTELLIGENCE_TTL=300
+# Audit cycle 131: /sitemap.xml rebuilt its groups from a full stored-data
+# scan on nearly every hit -- _seo_groups / sitemap_xml / sitemap_child_xml
+# stored results with no explicit TTL, inheriting the 20 s API default
+# (live: 4.7-5.5 s cold, ~0.5 s warm). A sitemap is a discovery hint, not
+# a live surface, so groups + rendered XML live 30 min (one maintenance-
+# tick cadence); newsroom publish/archive still invalidates seo:groups at
+# once, and a new match appears in the sitemap at most one tick late.
+SEO_SITEMAP_TTL=1800
 ESPN_DAYS_BACK=env_config.integer('ESPN_DAYS_BACK',3,minimum=0); ESPN_DAYS_FORWARD=env_config.integer('ESPN_DAYS_FORWARD',7,minimum=0)
 
 # Phase 11 audit fix: provider refreshes used to run synchronously under
@@ -943,7 +951,7 @@ class Handler(SimpleHTTPRequestHandler):
            'team_ids':[str(r['id']) for r in c.execute('SELECT id FROM teams ORDER BY name LIMIT 500')],
            'match_rows':[dict(r) for r in c.execute('SELECT id,updated_at FROM matches ORDER BY kickoff DESC LIMIT 500')]}
    groups=seo_pages.collect_sitemap_groups(c,CanonicalStore(CANONICAL_DB),legacy)
-  APP_CACHE.set('seo:groups',groups)
+  APP_CACHE.set('seo:groups',groups,SEO_SITEMAP_TTL)
   return groups
  def sitemap_xml(self):
   """Phase 7: /sitemap.xml is now a sitemap INDEX. Children:
@@ -956,7 +964,7 @@ class Handler(SimpleHTTPRequestHandler):
   cached=APP_CACHE.get(cache_key)
   if isinstance(cached,str): return cached
   xml=seo_pages.render_sitemap_index(base,self._seo_groups())
-  APP_CACHE.set(cache_key,xml)
+  APP_CACHE.set(cache_key,xml,SEO_SITEMAP_TTL)
   return xml
  def sitemap_child_xml(self,kind):
   base=self.request_base()
@@ -964,7 +972,7 @@ class Handler(SimpleHTTPRequestHandler):
   cached=APP_CACHE.get(cache_key)
   if isinstance(cached,str): return cached
   xml=seo_pages.render_urlset(base,self._seo_groups().get(kind) or [])
-  APP_CACHE.set(cache_key,xml)
+  APP_CACHE.set(cache_key,xml,SEO_SITEMAP_TTL)
   return xml
  def _seo_context(self):
   """Stored-data context shared by the Phase 7 deep-link pages.
