@@ -76,7 +76,26 @@ def find_team(connect: Callable, team_ref: str):
                 return dict(row)
         row = c.execute('SELECT id, name, country, logo FROM teams WHERE LOWER(name)=LOWER(?)',
                         (ref,)).fetchone()
-        return dict(row) if row else None
+        if row:
+            return dict(row)
+        # Short-form resolution (audit cycle 103, verified live
+        # 2026-12-03): the ref's canonical tokens may be a strict
+        # subset of one stored club's tokens — 'roma' for 'AS Roma'
+        # (prefix), 'ajax' for 'Ajax Amsterdam' (city suffix),
+        # 'dortmund' for 'Borussia Dortmund' (sponsor-style prefix).
+        # team_key equality alone misses these because the extra
+        # tokens are not generic. Resolve ONLY when exactly one
+        # stored club matches, so a bare 'city'/'real'/'united'
+        # shared by several clubs stays unresolved instead of
+        # guessing the wrong club.
+        ref_tokens = set(team_key(ref.removeprefix('team:')).split())
+        if ref_tokens:
+            rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
+            matches = [dict(r) for r in rows
+                       if ref_tokens <= set(team_key(r['name']).split())]
+            if len(matches) == 1:
+                return matches[0]
+        return None
 
 
 def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dict) -> list[dict]:

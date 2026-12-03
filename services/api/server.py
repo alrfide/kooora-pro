@@ -840,6 +840,16 @@ class Handler(SimpleHTTPRequestHandler):
   matches,matches_by_id,teams,leagues,players,store=self._seo_context()
   team=teams.get(slug)
   if not team:
+   # Short-form slug ('roma' for 'AS Roma', 'dortmund' for 'Borussia
+   # Dortmund'): the directory is keyed by canonical slug, so resolve
+   # through the hub's alias-aware find_team and map the resolved row
+   # back to its directory slot (audit cycle 103). No alias entries
+   # are added to the directory itself, so the sitemap stays
+   # de-duplicated; the served page carries the canonical slug.
+   resolved=team_hub_module.find_team(connect,slug)
+   if resolved:
+    team=teams.get(seo_pages.team_slug(resolved['id']))
+  if not team:
    return self.send_text(seo_pages.render_not_found(base,'فريق'),'text/html; charset=utf-8',status=404)
   body,noindex=seo_pages.render_team_page(base,team,players)
   return self.send_text(body,'text/html; charset=utf-8',cache_control=f'public, max-age={SEO_TTL}')

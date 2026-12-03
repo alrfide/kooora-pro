@@ -197,5 +197,83 @@ class HamburgerMontpellierHubTests(unittest.TestCase):
         self.assertEqual(hub['stats']['played'], 1)
 
 
+class ShortFormHubTests(unittest.TestCase):
+    """Short-form club slugs ('roma', 'ajax', 'dortmund', ...).
+
+    Root cause (verified live 2026-12-03, audit cycle 103): find_team
+    tried only the stored id ('team:roma' — never stored) and an exact
+    name match ('roma' vs 'AS Roma'), so six big clubs 404'd on both
+    /api/teams/<slug>/hub and /team/<slug>: roma, ajax, feyenoord,
+    dortmund, leverkusen, porto. Their stored names carry a prefix
+    ('AS Roma'), a city suffix ('Ajax Amsterdam', 'Feyenoord
+    Rotterdam') or a sponsor-style prefix ('Borussia Dortmund',
+    'Bayer Leverkusen') that team_key does not drop, so even the
+    canonical-key comparison missed them. The fix resolves a ref
+    whose canonical tokens are a subset of exactly ONE stored club's
+    tokens — and refuses to guess when the short form is shared
+    ('city', 'real', 'united').
+    """
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        self.primary_path = Path('/tmp') / 'kooora-hubshort.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubshort-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            fixtures = [
+                ('espn-sf-1', 'AS Roma', 'Torino', 'Serie A'),
+                ('espn-sf-2', 'Ajax Amsterdam', 'AZ Alkmaar', 'Eredivisie'),
+                ('espn-sf-3', 'Feyenoord Rotterdam', 'FC Utrecht', 'Eredivisie'),
+                ('espn-sf-4', 'Borussia Dortmund', 'RB Leipzig', 'German Bundesliga'),
+                ('espn-sf-5', 'Bayer Leverkusen', 'VfL Wolfsburg', 'German Bundesliga'),
+                ('espn-sf-6', 'FC Porto', 'SL Benfica', 'Primeira Liga'),
+                # Ambiguous short forms: each is shared by two clubs.
+                ('espn-sf-7', 'Manchester City', 'Chelsea', 'Premier League'),
+                ('espn-sf-8', 'Leicester City', 'Everton', 'Premier League'),
+                ('espn-sf-9', 'Real Madrid', 'Sevilla', 'La Liga'),
+                ('espn-sf-10', 'Real Sociedad', 'Athletic Bilbao', 'La Liga'),
+                ('espn-sf-11', 'Manchester United', 'Liverpool', 'Premier League'),
+                ('espn-sf-12', 'Newcastle United', 'Brighton', 'Premier League'),
+            ]
+            for mid, home, away, league in fixtures:
+                server.save_match(c, _match(mid, home, away, 2, 1,
+                                            '2026-11-22T19:45:00Z', league=league),
+                                  'espn')
+
+    def test_short_forms_resolve_to_their_club(self):
+        cases = [('roma', 'AS Roma'), ('ajax', 'Ajax Amsterdam'),
+                 ('feyenoord', 'Feyenoord Rotterdam'),
+                 ('dortmund', 'Borussia Dortmund'),
+                 ('leverkusen', 'Bayer Leverkusen'),
+                 ('porto', 'FC Porto')]
+        for ref, expected in cases:
+            with self.subTest(ref=ref):
+                hub = build_team_hub(self.store.connect, self.canonical_path, ref)
+                self.assertIsNotNone(hub, f'/{ref}/ hub 404')
+                self.assertEqual(hub['team']['name'], expected)
+
+    def test_ambiguous_short_forms_stay_unresolved(self):
+        # 'city' is shared by Manchester/Leicester City, 'real' by
+        # Real Madrid/Sociedad, 'united' by Manchester/Newcastle
+        # United — guessing one would send users to the wrong club.
+        for ref in ('city', 'real', 'united'):
+            with self.subTest(ref=ref):
+                self.assertIsNone(build_team_hub(self.store.connect,
+                                                 self.canonical_path, ref))
+
+    def test_exact_paths_still_win(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:as-roma')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['team']['name'], 'AS Roma')
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'AS Roma')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['team']['name'], 'AS Roma')
+        self.assertIsNone(build_team_hub(self.store.connect,
+                                         self.canonical_path, 'zzz-no-club'))
+
+
 if __name__ == '__main__':
     unittest.main()
