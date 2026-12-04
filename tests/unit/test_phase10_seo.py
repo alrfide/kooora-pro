@@ -181,6 +181,37 @@ class LeagueSlugAliasTests(unittest.TestCase):
             seo_pages.LEAGUE_SLUG_ALIASES[seo_pages.slugify('دوري أبطال أوروبا')],
             'uefa-champions-league')
 
+    def test_ascii_fold_strips_diacritics(self):
+        # Cycle 156: NFKD fold used to heal ASCII spellings of league
+        # names carrying non-ASCII letters.
+        from services.api import seo_pages
+        self.assertEqual(seo_pages.ascii_fold('Süper Lig'), 'Super Lig')
+        self.assertEqual(seo_pages.ascii_fold('Brasileirão Série A'),
+                         'Brasileirao Serie A')
+        self.assertEqual(seo_pages.ascii_fold('Premier League'),
+                         'Premier League')
+
+    def test_ascii_folded_league_slugs_resolve_to_canonical(self):
+        # Cycle 156: the two leagues whose stored names carry non-ASCII
+        # letters (Süper Lig, Brasileirão Série A) 404 on their natural
+        # ASCII spelling (/league/super-lig) although the sitemap's
+        # canonical slug keeps the Unicode letters. The ASCII fold must
+        # heal to the canonical slug, like the Arabic aliases above.
+        from services.api import seo_pages
+        self.assertEqual(
+            seo_pages.LEAGUE_SLUG_ALIASES['super-lig'], 'süper-lig')
+        self.assertEqual(
+            seo_pages.LEAGUE_SLUG_ALIASES['brasileirao-serie-a'],
+            'brasileirão-série-a')
+        # No self-alias: a canonical slug must never be a key, and every
+        # alias value must be a canonical slug (no sitemap duplicates —
+        # the sitemap keeps the canonical slug only).
+        canonical = {seo_pages.slugify(en)
+                     for en, _ in seo_pages._LEAGUE_NAME_PAIRS}
+        for key, value in seo_pages.LEAGUE_SLUG_ALIASES.items():
+            self.assertNotIn(key, canonical)
+            self.assertIn(value, canonical)
+
 
 if __name__ == "__main__":
     unittest.main()

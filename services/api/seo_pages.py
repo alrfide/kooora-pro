@@ -41,6 +41,7 @@ import html
 import json
 import re
 import time
+import unicodedata
 import urllib.parse
 from typing import Any
 
@@ -73,6 +74,17 @@ def slugify(text: Any) -> str:
     value = str(text or '').strip().casefold()
     value = ''.join(ch if (ch.isalnum() or ch in '-_') else '-' for ch in value)
     return re.sub(r'-{2,}', '-', value).strip('-') or 'x'
+
+
+def ascii_fold(text: Any) -> str:
+    """Strip diacritics to plain ASCII (NFKD + drop combining marks):
+    'Süper Lig' -> 'Super Lig', 'Brasileirão Série A' ->
+    'Brasileirao Serie A'. Used only to heal ASCII-typed spellings of
+    names whose canonical slug keeps the Unicode letters; the canonical
+    slug itself is never folded."""
+    decomposed = unicodedata.normalize('NFKD', str(text or ''))
+    return ''.join(ch for ch in decomposed if not unicodedata.combining(ch)).encode(
+        'ascii', 'ignore').decode('ascii')
 
 
 def team_slug(team_id: Any) -> str:
@@ -117,6 +129,20 @@ _LEAGUE_NAME_PAIRS = (
     ('Copa del Rey', 'كأس ملك إسبانيا'),
 )
 LEAGUE_SLUG_ALIASES = {slugify(ar): slugify(en) for en, ar in _LEAGUE_NAME_PAIRS}
+# Cycle 156: ASCII-folded spellings heal to the canonical Unicode slug.
+# A user typing /league/super-lig — or an external site linking the
+# ASCII form — gets the Süper Lig page instead of a 404, and the same
+# for /league/brasileirao-serie-a. Only pairs whose fold differs from
+# the canonical slug gain an entry, and a folded slug never shadows a
+# canonical slug or an existing alias, so the map stays collision-free
+# and the sitemap keeps the canonical slug only (no duplicates).
+_CANONICAL_LEAGUE_SLUGS = {slugify(en) for en, _ in _LEAGUE_NAME_PAIRS}
+for _en, _ar in _LEAGUE_NAME_PAIRS:
+    _folded = slugify(ascii_fold(_en))
+    _canonical = slugify(_en)
+    if (_folded != _canonical and _folded not in _CANONICAL_LEAGUE_SLUGS
+            and _folded not in LEAGUE_SLUG_ALIASES):
+        LEAGUE_SLUG_ALIASES[_folded] = _canonical
 
 
 def player_id_for(name: Any, team: Any) -> str:
