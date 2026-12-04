@@ -60,12 +60,20 @@ class PostgresDialectTests(unittest.TestCase):
             "LIKE patterns must be parameters, never literals with % "
             "(psycopg rejects bare % on PostgreSQL):\n" + "\n".join(offenders))
 
-    def test_sync_player_data_uses_parameterized_like(self):
+    def test_sync_player_data_has_no_like_filter(self):
+        # Cycle 150 (2026-12-04): the id-prefix LIKE filter is gone —
+        # the worker now selects every finished match and resolves the
+        # ESPN event id in Python (from the id itself, or from
+        # payload['sources']['espn'] for matches first stored by
+        # another provider). No LIKE remains, so the psycopg bare-%
+        # hazard of run 46233423083 cannot recur in this file at all.
         src = (ROOT / "services" / "workers" / "sync_player_data.py"
                ).read_text(encoding="utf-8")
         self.assertNotIn("LIKE 'espn-%'", src)
-        self.assertIn("LIKE ?", src)
-        self.assertIn("('espn-%',)", src)
+        self.assertNotIn("LIKE ?", src)
+        self.assertNotRegex(src, r"\bLIKE\b")
+        self.assertIn("_espn_event_id", src)
+        self.assertIn("sources", src)
 
 
 if __name__ == "__main__":

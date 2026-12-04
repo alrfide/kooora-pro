@@ -28,6 +28,23 @@ from services.api import player_data
 FINAL = ('FT', 'AET', 'PEN')
 
 
+def _espn_event_id(match_id: str, payload: dict) -> str | None:
+    """ESPN event id for a stored finished match, or None.
+
+    An ``espn-*`` id carries it directly. A match first stored by
+    another provider (OpenLigaDB owns every Bundesliga id) keeps the
+    ESPN id only in ``payload['sources']['espn']`` — merge_match
+    records every contributing provider's external id there while the
+    canonical id stays with the first provider.
+    """
+    if match_id.startswith('espn-'):
+        return match_id[len('espn-'):]
+    espn_ref = (payload.get('sources') or {}).get('espn')
+    if espn_ref and str(espn_ref).startswith('espn-'):
+        return str(espn_ref)[len('espn-'):]
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database', default=os.getenv('DATABASE_PATH', str(ROOT / 'database' / 'kooora.db')),
@@ -46,22 +63,35 @@ def main():
     covered = {str(r['payload'].get('fixture_id') or '')
                for r in store.source_records('espn', 'lineup')}
     with server.connect() as c:
-        # Parameterized LIKE: a literal 'espn-%' inside the SQL string
-        # crashes psycopg on Postgres ("only '%s', '%b', '%t' are allowed
-        # as placeholders, got '%'") — the bare % is parsed as a
-        # placeholder. SQLite tolerates it, so this only ever failed in
-        # the Actions persistent-store step (run 46233423083).
+        # Cycle 150 (2026-12-04): a finished match whose canonical id
+        # came from another provider first (OpenLigaDB stores every
+        # Bundesliga match before ESPN merges into it, so its id is
+        # openligadb-* and the ESPN id survives only in
+        # payload['sources']['espn']) must still be enriched from its
+        # ESPN summary — the old id-prefix filter skipped all of them,
+        # leaving 11 of 18 Bundesliga clubs with an empty squad
+        # although each has ~147 stored finished matches. Select every
+        # finished match and resolve the ESPN event id per row; rows
+        # with no ESPN source at all (football.json archive) are
+        # skipped, never attempted.
         rows = [dict(r) for r in c.execute(
-            "SELECT id,payload FROM matches WHERE id LIKE ? AND status IN ('FT','AET','PEN')"
-            ' ORDER BY kickoff', ('espn-%',))]
+            "SELECT id,payload FROM matches WHERE status IN ('FT','AET','PEN')"
+            ' ORDER BY kickoff')]
     pending = []
+    skipped_no_espn = 0
     for row in rows:
         if row['id'] in covered:
             continue
         payload = json.loads(row['payload'])
+        espn_id = _espn_event_id(row['id'], payload)
+        if not espn_id:
+            skipped_no_espn += 1
+            continue
         slug = payload.get('espn_slug') or espn.resolve_league(payload.get('league'))
         if slug:
-            pending.append((row['id'], slug, row['id'][len('espn-'):]))
+            pending.append((row['id'], slug, espn_id))
+        else:
+            skipped_no_espn += 1
     if args.limit:
         pending = pending[:args.limit]
 
@@ -91,7 +121,8 @@ def main():
                if isinstance(p, dict) and p.get('name')}
     report = {'source': 'espn', 'kind': 'player-data',
               'finished_matches': len(rows),
-              'already_covered': len(rows) - len(pending) - (0 if not args.limit else 0),
+              'already_covered': sum(1 for r in rows if r['id'] in covered),
+              'skipped_no_espn': skipped_no_espn,
               'attempted': len(pending), 'enriched': fetched, 'failed': failed,
               'coverage_after': f"{len(covered_after & {r['id'] for r in rows})}/{len(rows)}",
               'distinct_players': len(players), 'persist': totals,
