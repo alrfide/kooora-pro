@@ -109,6 +109,19 @@ _NICKNAME_ALIASES = {
     'bvb': 'borussia dortmund',
     'blaugrana': 'barcelona',
     'viola': 'fiorentina',
+    # Cycle 178: six more world-famous nicknames (live-verified:
+    # nickname 404 on both surfaces, legal form 200 with a real
+    # squad, '<legal>-fc' probe 200 for each). Keys use spaces, not
+    # hyphens: find_team looks them up by team_key(ref), which
+    # normalises hyphens to spaces ('tractor boys', 'red devils')
+    # and drops generic tokens, so 'the-old-lady' keys as 'old lady'
+    # ('the' is generic).
+    'los blancos': 'real madrid',
+    'galacticos': 'real madrid',
+    'los colchoneros': 'atletico madrid',
+    'die roten': 'bayern munich',
+    'old lady': 'juventus',
+    'la vecchia signora': 'juventus',
 }
 
 # Exact short-form aliases, mapped to the club's canonical team_key

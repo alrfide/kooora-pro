@@ -383,6 +383,18 @@ class NicknameHubTests(unittest.TestCase):
     exact-name match). It is mapped instead in _EXACT_TEAM_ALIASES
     (ExactAliasHubTests), which targets the single canonical key
     'inter' that Inter Miami can never match (it keys 'inter miami').
+
+    Cycle 178 adds six more world-famous nicknames ('los-blancos',
+    'galacticos', 'los-colchoneros', 'die-roten', 'the-old-lady',
+    'la-vecchia-signora') — same live verification (nickname 404 on
+    both surfaces, legal form 200 with a real squad: Real Madrid
+    24/153, Atlético Madrid 24/153, Bayern Munich 27/147, Juventus
+    23/152; '<legal>-fc' probe 200 for each). 'die-roten' has no live
+    collision: Hannover 96 (the other 'Die Roten') keys
+    'hannover 96', which shares no token with {'bayern', 'munich'},
+    so the one-key guard still passes only Bayern; the guard fails
+    safe to 404 if a stored club ever matches the expanded tokens
+    ambiguously.
     """
 
     # (nickname, stored legal name) — the stored name is the exact
@@ -424,7 +436,14 @@ class NicknameHubTests(unittest.TestCase):
              ('bianconeri', 'Juventus'),
              ('bvb', 'Borussia Dortmund'),
              ('blaugrana', 'Barcelona'),
-             ('viola', 'Fiorentina')]
+             ('viola', 'Fiorentina'),
+             # Cycle 178: six more world-famous nicknames.
+             ('los-blancos', 'Real Madrid'),
+             ('galacticos', 'Real Madrid'),
+             ('los-colchoneros', 'Atlético Madrid'),
+             ('die-roten', 'Bayern Munich'),
+             ('the-old-lady', 'Juventus'),
+             ('la-vecchia-signora', 'Juventus')]
 
     def setUp(self):
         from services.api.db import PrimaryStore
