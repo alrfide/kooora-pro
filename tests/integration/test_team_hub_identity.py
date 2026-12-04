@@ -284,6 +284,35 @@ class ShortFormHubTests(unittest.TestCase):
                 self.assertIsNone(build_team_hub(self.store.connect,
                                                  self.canonical_path, ref))
 
+    def test_abbreviated_manchester_forms_resolve(self):
+        # Audit cycle 145: 'man-city' and 'man-utd' (and 'man-u')
+        # 404'd live on both /api/teams/<slug>/hub and /team/<slug>
+        # even though the clubs' data is healthy ('manchester-city'
+        # squad 22, 'manchester-united' squad 23). Neither 'man' nor
+        # 'utd' is a token of the stored names, so the cycle-103
+        # subset rule missed them. The resolver expands the famous
+        # abbreviations ('man' -> 'manchester', 'utd'/'u' -> 'united')
+        # in the ref tokens only — team_key itself is untouched, so
+        # match/player de-dup identity cannot shift.
+        cases = [('man-city', 'Manchester City'),
+                 ('man-utd', 'Manchester United'),
+                 ('man-u', 'Manchester United')]
+        for ref, expected in cases:
+            with self.subTest(ref=ref):
+                hub = build_team_hub(self.store.connect,
+                                     self.canonical_path, ref)
+                self.assertIsNotNone(hub, f'/{ref}/ hub 404')
+                self.assertEqual(hub['team']['name'], expected)
+
+    def test_bare_abbreviations_stay_unresolved(self):
+        # The expansion must not create new guesses: bare 'man'
+        # matches both Manchester clubs, bare 'utd'/'u' match every
+        # United — the one-team_key uniqueness guard still refuses.
+        for ref in ('man', 'utd', 'u'):
+            with self.subTest(ref=ref):
+                self.assertIsNone(build_team_hub(self.store.connect,
+                                                 self.canonical_path, ref))
+
     def test_initialism_resolves_uniquely(self):
         hub = build_team_hub(self.store.connect, self.canonical_path, 'psg')
         self.assertIsNotNone(hub, '/psg/ hub 404')

@@ -19,6 +19,14 @@ from services.api.providers.identity import team_key
 FINISHED = {'FT', 'AET', 'PEN'}
 GOAL_TYPES = {'goal', 'penalty_goal'}
 
+# Famous club-name abbreviations, expanded ONLY in the short-form
+# resolver's ref tokens (audit cycle 145) — never in team_key itself,
+# so match/player de-dup identity is untouched. 'man' is how fans
+# type Manchester, 'utd'/'u' how they type United; without the
+# expansion 'man-city'/'man-utd'/'man-u' 404'd live although both
+# Manchester clubs' data is healthy.
+_REF_TOKEN_ALIASES = {'man': 'manchester', 'utd': 'united', 'u': 'united'}
+
 
 def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
     """Every stored identity of one club: (team ids, canonical keys).
@@ -92,7 +100,19 @@ def find_team(connect: Callable, team_ref: str):
         # two-row match looked ambiguous). A bare 'city'/'real'/
         # 'united' shared by clubs with DIFFERENT keys stays
         # unresolved instead of guessing the wrong club.
-        ref_tokens = set(team_key(ref.removeprefix('team:')).split())
+        #
+        # Abbreviation expansion (audit cycle 145, verified live
+        # 2026-12-04): 'man-city' and 'man-utd' (and 'man-u') 404'd
+        # on both surfaces although the clubs' data is healthy
+        # ('manchester-city' squad 22, 'manchester-united' squad
+        # 23) — neither 'man' nor 'utd' is a token of the stored
+        # names, so the subset rule missed them. The famous
+        # abbreviations expand here, in the REF tokens only — never
+        # in team_key itself, so match/player de-dup identity is
+        # untouched. The one-team_key guard still refuses bare
+        # 'man' (both Manchester clubs), 'utd'/'u' (every United).
+        ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
+                      for t in team_key(ref.removeprefix('team:')).split()}
         rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
         if ref_tokens:
             matches = [dict(r) for r in rows
