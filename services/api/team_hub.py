@@ -122,6 +122,30 @@ _NICKNAME_ALIASES = {
     'die roten': 'bayern munich',
     'old lady': 'juventus',
     'la vecchia signora': 'juventus',
+    # Cycle 179: eleven more world-famous nicknames (live-verified:
+    # nickname 404 on both surfaces, legal form 200 with a real
+    # squad, '<legal>-fc' probe 200 for each). 'bayern' already
+    # resolves via the subset rule, so it needs no entry.
+    # Deliberately NOT here: 'sky-blues' and 'celestes' — each is
+    # shared by two clubs in real life (Man City + Coventry City;
+    # Man City + Celta Vigo), so neither may be forced onto one.
+    # Values are team_key-shaped (cycle-178 lesson, re-learned
+    # here by TDD): 'paris saint germain' with SPACES — the value
+    # is split on whitespace only, so 'saint-germain' would stay
+    # one hyphenated token and never match — and 'schalke' with
+    # NO '04', because team_key drops digit-only tokens (the
+    # stored key of 'Schalke 04' is just 'schalke').
+    'azulgrana': 'barcelona',
+    'citizens': 'manchester city',
+    'schwarzgelben': 'borussia dortmund',
+    'les parisiens': 'paris saint germain',
+    'phoceens': 'marseille',
+    'granata': 'torino',
+    'neroverdi': 'sassuolo',
+    'toon': 'newcastle united',
+    'royal blues': 'schalke',
+    'werkself': 'bayer leverkusen',
+    'ajacieden': 'ajax',
 }
 
 # Exact short-form aliases, mapped to the club's canonical team_key

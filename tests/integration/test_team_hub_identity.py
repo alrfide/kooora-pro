@@ -395,6 +395,29 @@ class NicknameHubTests(unittest.TestCase):
     so the one-key guard still passes only Bayern; the guard fails
     safe to 404 if a stored club ever matches the expanded tokens
     ambiguously.
+
+    Cycle 179 adds eleven more world-famous nicknames ('azulgrana',
+    'citizens', 'schwarzgelben', 'les-parisiens', 'phoceens',
+    'granata', 'neroverdi', 'toon', 'royal-blues', 'werkself',
+    'ajacieden') — same live verification (nickname 404 on both
+    surfaces, legal form 200 with a real squad: Barcelona 23/153,
+    Manchester City 22/154, Borussia Dortmund 25/147, Paris
+    Saint-Germain 20/141, Marseille 20/141, Torino 25/152,
+    Sassuolo 26/115, Newcastle United 20/154, Schalke 04 20/45,
+    Bayer Leverkusen 23/147, Ajax Amsterdam 23/1; '<legal>-fc'
+    probe 200 for each). 'bayern' already resolves live via the
+    subset rule (200), so it needs no entry. Deliberately NOT
+    mapped: 'sky-blues' (Manchester City AND Coventry City share
+    the nickname in real life) and 'celestes' (Manchester City AND
+    Celta Vigo) — a nickname shared by two clubs in meaning must
+    not be forced onto one; 'reds'/'blues'/'madrid'/'paris' stay
+    unmapped for the same guard reason (asserted in
+    ShortFormHubTests). Two value-shape traps caught by TDD here:
+    alias VALUES are split on whitespace only, so 'paris
+    saint-germain' (hyphenated) never matches — the value must be
+    the team_key form 'paris saint germain'; and team_key drops
+    digit-only tokens, so 'Schalke 04' keys as 'schalke' and the
+    value must be 'schalke', not 'schalke 04'.
     """
 
     # (nickname, stored legal name) — the stored name is the exact
@@ -443,7 +466,19 @@ class NicknameHubTests(unittest.TestCase):
              ('los-colchoneros', 'Atlético Madrid'),
              ('die-roten', 'Bayern Munich'),
              ('the-old-lady', 'Juventus'),
-             ('la-vecchia-signora', 'Juventus')]
+             ('la-vecchia-signora', 'Juventus'),
+             # Cycle 179: eleven more world-famous nicknames.
+             ('azulgrana', 'Barcelona'),
+             ('citizens', 'Manchester City'),
+             ('schwarzgelben', 'Borussia Dortmund'),
+             ('les-parisiens', 'Paris Saint-Germain'),
+             ('phoceens', 'Marseille'),
+             ('granata', 'Torino'),
+             ('neroverdi', 'Sassuolo'),
+             ('toon', 'Newcastle United'),
+             ('royal-blues', 'Schalke 04'),
+             ('werkself', 'Bayer Leverkusen'),
+             ('ajacieden', 'Ajax Amsterdam')]
 
     def setUp(self):
         from services.api.db import PrimaryStore
