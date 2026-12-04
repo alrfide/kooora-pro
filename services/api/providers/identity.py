@@ -72,6 +72,24 @@ _NAME_ALIASES = {
     # records filed as 'Montpellier' were invisible to the
     # 'Montpellier HSC' hub (same cycle).
     'montpellier hsc': 'montpellier',
+    # Ligue 1 split clubs (audit cycle 159, verified live 2026-12-04):
+    # football.json changed its Ligue 1 vocabulary between seasons —
+    # the 2022-23 archive files 'RC Lens', 'Olympique Marseille',
+    # 'RC Strasbourg' and 'RC Strasbourg Alsace' while the 2025-26
+    # archive and ESPN use the short forms — and ESPN files Rennes
+    # as 'Stade Rennais' while the archive says 'Rennes'. Without
+    # these entries each club fragmented into two (or three) hubs:
+    # the archive half showed an empty squad with no fixtures
+    # ('Rennes' 102 played / 0 squad) while the live half held the
+    # squad ('Stade Rennais' 39 / 20). The halves' date ranges are
+    # disjoint (archive ends 2026-05-17, live starts 2026-11-28),
+    # so the union is a clean sum, not a double-count.
+    'stade rennais': 'rennes',
+    'rc strasbourg': 'strasbourg',
+    'rc strasbourg alsace': 'strasbourg',
+    'aj auxerre': 'auxerre',
+    'olympique marseille': 'marseille',
+    'rc lens': 'lens',
 }
 
 

@@ -213,5 +213,128 @@ class LeagueSlugAliasTests(unittest.TestCase):
             self.assertIn(value, canonical)
 
 
+class TeamDirectoryIdentityTests(unittest.TestCase):
+    """SEO team directory must list one slot per club (audit cycle 159).
+
+    Root cause (verified live 2026-12-04): build_team_directory keyed
+    its slots by slugify(name), so the Ligue 1 split clubs got two
+    (or three) SEO pages each — /team/rennes carried only the archive
+    matches, /team/stade-rennais only the live ones — and the sitemap
+    listed both. The directory now keys by canonical team_key (one
+    slot per club, canonical slug = the shortest spelling), match
+    sides are attributed through the same key, the team page's squad
+    spans both spellings, and serve_team_page's fallback remaps an
+    alias slug to its canonical slot instead of 404ing.
+    """
+
+    def _directory(self):
+        import sqlite3
+        from services.api import seo_pages
+        conn = sqlite3.connect(':memory:')
+        conn.row_factory = sqlite3.Row
+        conn.execute('CREATE TABLE teams (id TEXT, name TEXT, country TEXT)')
+        rows = [('team:rennes', 'Rennes', 'France'),
+                ('team:stade-rennais', 'Stade Rennais', 'France'),
+                ('team:strasbourg', 'Strasbourg', 'France'),
+                ('team:rc-strasbourg', 'RC Strasbourg', 'France'),
+                ('team:rc-strasbourg-alsace', 'RC Strasbourg Alsace', 'France'),
+                ('team:auxerre', 'Auxerre', 'France'),
+                ('team:aj-auxerre', 'AJ Auxerre', 'France'),
+                ('team:marseille', 'Marseille', 'France'),
+                ('team:olympique-marseille', 'Olympique Marseille', 'France'),
+                ('team:lens', 'Lens', 'France'),
+                ('team:rc-lens', 'RC Lens', 'France'),
+                ('team:inter', 'Inter', 'Italy'),
+                ('team:internazionale', 'Internazionale', 'Italy'),
+                ('team:monaco', 'Monaco', 'France'),
+                ('team:as-monaco', 'AS Monaco', 'France'),
+                ('team:arsenal', 'Arsenal', 'England')]
+        conn.executemany('INSERT INTO teams VALUES (?,?,?)', rows)
+
+        def m(mid, home, away, kickoff):
+            return {'id': mid, 'home': home, 'away': away, 'kickoff': kickoff,
+                    'status': 'FT', 'source': 'espn', 'demo': False,
+                    'country': 'France', 'league': 'Ligue 1',
+                    'home_logo': None, 'away_logo': None,
+                    '_updated_at': kickoff}
+        matches = [
+            m('m-ren-1', 'Rennes', 'Lille', '2026-05-17T21:00:00Z'),
+            m('m-ren-2', 'Stade Rennais', 'Brest', '2026-11-29T16:15:00Z'),
+            m('m-str-1', 'Strasbourg', 'Lyon', '2026-11-28T19:45:00Z'),
+            m('m-str-2', 'RC Strasbourg', 'Nice', '2023-05-27T21:00:00Z'),
+            m('m-str-3', 'RC Strasbourg Alsace', 'Toulouse', '2026-05-17T21:00:00Z'),
+            m('m-aux-1', 'Auxerre', 'Nantes', '2026-05-17T21:00:00Z'),
+            m('m-aux-2', 'AJ Auxerre', 'Reims', '2026-11-29T19:00:00Z'),
+            m('m-mar-1', 'Marseille', 'Toulouse', '2026-05-17T21:00:00Z'),
+            m('m-mar-2', 'Olympique Marseille', 'Reims', '2023-05-27T21:00:00Z'),
+            m('m-len-1', 'Lens', 'Nice', '2026-05-17T21:00:00Z'),
+            m('m-len-2', 'RC Lens', 'Lorient', '2023-05-27T21:00:00Z'),
+            m('m-int-1', 'Inter', 'Torino', '2026-11-21T19:45:00Z'),
+            m('m-int-2', 'Internazionale', 'Ajax Amsterdam', '2026-11-25T20:00:00Z'),
+            m('m-mon-1', 'Monaco', 'Lille', '2026-11-22T20:00:00Z'),
+            m('m-mon-2', 'AS Monaco', 'Arsenal', '2026-11-25T20:00:00Z'),
+            m('m-ars-1', 'Arsenal', 'Chelsea', '2026-11-22T17:30:00Z'),
+        ]
+        return seo_pages.build_team_directory(conn, matches)
+
+    def test_split_spellings_share_one_slot(self):
+        d = self._directory()
+        for alias in ('stade-rennais', 'rc-strasbourg', 'rc-strasbourg-alsace',
+                      'aj-auxerre', 'olympique-marseille', 'rc-lens'):
+            self.assertNotIn(alias, d, f'alias slot {alias} must not exist')
+        self.assertEqual(len(d['rennes']['matches']), 2)
+        self.assertEqual(len(d['strasbourg']['matches']), 3)
+        self.assertEqual(len(d['auxerre']['matches']), 2)
+        self.assertEqual(len(d['marseille']['matches']), 2)
+        self.assertEqual(len(d['lens']['matches']), 2)
+
+    def test_canonical_slug_is_the_short_spelling(self):
+        d = self._directory()
+        self.assertEqual(d['rennes']['name'], 'Rennes')
+        self.assertEqual(d['strasbourg']['name'], 'Strasbourg')
+        self.assertEqual(d['auxerre']['name'], 'Auxerre')
+        self.assertEqual(d['marseille']['name'], 'Marseille')
+        self.assertEqual(d['lens']['name'], 'Lens')
+        self.assertEqual(d['inter']['name'], 'Inter')
+        self.assertEqual(d['monaco']['name'], 'Monaco')
+        self.assertEqual(d['arsenal']['name'], 'Arsenal')
+
+    def test_already_unified_pairs_stay_single_slots(self):
+        d = self._directory()
+        self.assertNotIn('internazionale', d)
+        self.assertNotIn('as-monaco', d)
+        self.assertEqual(len(d['inter']['matches']), 2)
+        self.assertEqual(len(d['monaco']['matches']), 2)
+
+    def test_team_page_squad_spans_both_spellings(self):
+        from services.api import seo_pages
+        d = self._directory()
+        index = {
+            'a-kalimuendo--rennes': {'id': 'a-kalimuendo--rennes', 'name': 'A. Kalimuendo',
+                                    'team': 'Rennes', 'appearances': 5, 'starts': 5,
+                                    'position': 'Forward', 'number': 9},
+            'b-bourigeaud--stade-rennais': {'id': 'b-bourigeaud--stade-rennais',
+                                           'name': 'B. Bourigeaud', 'team': 'Stade Rennais',
+                                           'appearances': 3, 'starts': 3,
+                                           'position': 'Midfielder', 'number': 14},
+        }
+        html, noindex = seo_pages.render_team_page('', d['rennes'], index)
+        self.assertFalse(noindex)
+        self.assertIn('A. Kalimuendo', html)
+        self.assertIn('B. Bourigeaud', html)
+        self.assertIn('/team/rennes', html)
+
+    def test_canonical_team_slot_resolves_alias_slug(self):
+        from services.api import seo_pages
+        d = self._directory()
+        self.assertIs(seo_pages.canonical_team_slot(d, 'Stade Rennais'), d['rennes'])
+        self.assertIs(seo_pages.canonical_team_slot(d, 'RC Strasbourg Alsace'), d['strasbourg'])
+        self.assertIs(seo_pages.canonical_team_slot(d, 'AJ Auxerre'), d['auxerre'])
+        self.assertIs(seo_pages.canonical_team_slot(d, 'Olympique Marseille'), d['marseille'])
+        self.assertIs(seo_pages.canonical_team_slot(d, 'RC Lens'), d['lens'])
+        self.assertIs(seo_pages.canonical_team_slot(d, 'Internazionale'), d['inter'])
+        self.assertIsNone(seo_pages.canonical_team_slot(d, 'No Such Club'))
+
+
 if __name__ == "__main__":
     unittest.main()

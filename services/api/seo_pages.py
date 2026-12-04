@@ -45,6 +45,8 @@ import unicodedata
 import urllib.parse
 from typing import Any
 
+from services.api.providers.identity import normalize_text, team_key
+
 FINAL_STATUSES = {'FT', 'AET', 'PEN'}
 LIVE_STATUSES = {'1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'}
 STATUS_AR = {
@@ -277,12 +279,39 @@ def player_qualifies(slot: dict) -> bool:
 
 
 def build_team_directory(conn, matches: list[dict]) -> dict:
-    """{team_slug: team facts + stored matches + logo} from the catalogue."""
+    """{team_slug: team facts + stored matches + logo} from the catalogue.
+
+    One slot per club, keyed by the canonical ``team_key`` — not by
+    the raw display name. Providers disagree on spellings for the
+    same club ('Rennes' vs 'Stade Rennais', 'RC Strasbourg' vs
+    'RC Strasbourg Alsace' vs 'Strasbourg', 'Inter' vs
+    'Internazionale'), and the old slugify(name) keying gave each
+    spelling its own slot: split SEO pages and a sitemap listing
+    the same club two or three times (audit cycle 159, verified
+    live 2026-12-04). The canonical slot is the shortest spelling,
+    ties broken alphabetically ('Rennes' over 'Stade Rennais',
+    'Strasbourg' over 'RC Strasbourg', 'Inter' over
+    'Internazionale'), so the surviving URL is the name fans type.
+    Match sides are attributed through the same key, so a club's
+    page carries every stored match under every spelling; sides
+    for clubs with no teams row fall back to a slugify(name) slot
+    (also keyed, so two spellings of an unlisted club still meet).
+    """
     directory: dict[str, dict] = {}
-    for row in conn.execute('SELECT id, name, country FROM teams ORDER BY name'):
-        directory[team_slug(row['id'])] = {
-            'id': str(row['id']), 'slug': team_slug(row['id']),
-            'name': row['name'], 'country': row['country'] or '',
+    key_to_slug: dict[str, str] = {}
+    rows = [dict(r) for r in conn.execute(
+        'SELECT id, name, country FROM teams ORDER BY name')]
+    by_key: dict[str, list[dict]] = {}
+    for row in rows:
+        by_key.setdefault(team_key(row['name']), []).append(row)
+    for key, group in by_key.items():
+        winner = min(group, key=lambda r: (len(normalize_text(r['name']).split()),
+                                           r['name']))
+        slug = team_slug(winner['id'])
+        key_to_slug[key] = slug
+        directory[slug] = {
+            'id': str(winner['id']), 'slug': slug,
+            'name': winner['name'], 'country': winner['country'] or '',
             'logo': None, 'matches': [], 'real_matches': 0, 'lastmod': None,
             'leagues': {}}
     for match in matches:
@@ -290,13 +319,18 @@ def build_team_directory(conn, matches: list[dict]) -> dict:
             name = str(match.get(side) or '')
             if not name:
                 continue
-            slug = slugify(name)
-            slot = directory.get(slug)
-            if slot is None:
-                slot = directory[slug] = {
-                    'id': 'team:' + slug, 'slug': slug, 'name': name,
-                    'country': match.get('country') or '', 'logo': None,
-                    'matches': [], 'real_matches': 0, 'lastmod': None, 'leagues': {}}
+            key = team_key(name)
+            slug = key_to_slug.get(key)
+            if slug is None:
+                slug = slugify(name)
+                key_to_slug[key] = slug
+                if slug not in directory:
+                    directory[slug] = {
+                        'id': 'team:' + slug, 'slug': slug, 'name': name,
+                        'country': match.get('country') or '', 'logo': None,
+                        'matches': [], 'real_matches': 0, 'lastmod': None,
+                        'leagues': {}}
+            slot = directory[slug]
             slot['matches'].append(match)
             if is_real_match(match):
                 slot['real_matches'] += 1
@@ -310,6 +344,22 @@ def build_team_directory(conn, matches: list[dict]) -> dict:
             if lid:
                 slot['leagues'][league_slug('league:' + slugify(lid))] = lid
     return directory
+
+
+def canonical_team_slot(teams: dict, name: str) -> dict | None:
+    """The directory slot serving a club under any of its spellings.
+
+    Used by serve_team_page's fallback: an alias slug ('stade-rennais')
+    has no slot of its own after the cycle-159 unification, so the
+    resolved row is remapped to its canonical slot ('rennes') by
+    canonical team key instead of 404ing. Returns None when no slot
+    shares the name's key.
+    """
+    key = team_key(name)
+    for slot in teams.values():
+        if team_key(slot.get('name')) == key:
+            return slot
+    return None
 
 
 def build_league_directory(conn, matches: list[dict]) -> dict:
@@ -782,7 +832,14 @@ def render_team_page(base: str, team: dict, player_index: dict) -> tuple[str, bo
         body.append('<h2>آخر النتائج</h2>' + ''.join(_match_row(base, m) for m in recent[:10]))
     if upcoming:
         body.append('<h2>المباريات القادمة</h2>' + ''.join(_match_row(base, m) for m in upcoming[:10]))
-    squad = [s for s in player_index.values() if s['team'] == name]
+    # Squad spans every spelling of this club: lineup records carry
+    # the team name their source used ('Stade Rennais' in ESPN
+    # lineups, 'Rennes' in the archive), so the filter is by
+    # canonical team key, not exact name (audit cycle 159 — the
+    # exact-name filter hid the live half's players from the
+    # archive half's page).
+    squad = [s for s in player_index.values()
+             if team_key(s.get('team')) == team_key(name)]
     squad.sort(key=lambda s: (-s['appearances'], s['name'].casefold()))
     if squad:
         # Audit cycle 121: events-only scorers join the squad list —

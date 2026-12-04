@@ -1041,6 +1041,13 @@ class Handler(SimpleHTTPRequestHandler):
    resolved=team_hub_module.find_team(connect,slug)
    if resolved:
     team=teams.get(seo_pages.team_slug(resolved['id']))
+    if not team:
+     # Alias slug ('stade-rennais'): the row exists but its slot was
+     # unified into the canonical spelling's slot ('rennes') by the
+     # cycle-159 directory unification, so remap by canonical team
+     # key instead of 404ing; the served page carries the canonical
+     # slug, as with the short forms above.
+     team=seo_pages.canonical_team_slot(teams,resolved['name'])
   if not team:
    return self.send_text(seo_pages.render_not_found(base,'فريق'),'text/html; charset=utf-8',status=404)
   body,noindex=seo_pages.render_team_page(base,team,players)

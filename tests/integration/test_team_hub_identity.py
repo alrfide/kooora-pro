@@ -329,6 +329,106 @@ class ShortFormHubTests(unittest.TestCase):
                                          self.canonical_path, 'zzz-no-club'))
 
 
+class Ligue1SplitHubTests(unittest.TestCase):
+    """Ligue 1 clubs split across provider spellings (audit cycle 159).
+
+    Root cause (verified live 2026-12-04): football.json changed its
+    Ligue 1 vocabulary between seasons — the 2022-23 archive files
+    'RC Lens', 'Olympique Marseille', 'RC Strasbourg' and
+    'RC Strasbourg Alsace' while the 2025-26 archive and ESPN use the
+    short forms — and ESPN files Rennes as 'Stade Rennais' while the
+    archive says 'Rennes'. team_key did not unite them, so each club
+    fragmented into two (or three) hubs: the archive half showed an
+    empty squad with no fixtures ('Rennes' 102 played / 0 squad) while
+    the live half held the squad ('Stade Rennais' 39 / 20). The
+    _NAME_ALIASES entries reunite all five clubs; the halves' date
+    ranges are disjoint (archive ends 2026-05-17, live starts
+    2026-11-28), so the union is a clean sum, not a double-count.
+    """
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        from services.api.persistence import CanonicalStore
+        self.primary_path = Path('/tmp') / 'kooora-hubligue1.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubligue1-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            fixtures = [
+                # Rennes: archive spelling + ESPN spelling.
+                ('espn-l1-1', 'Rennes', 'Lille', '2026-05-17T21:00:00Z'),
+                ('espn-l1-2', 'Stade Rennais', 'Brest', '2026-11-29T16:15:00Z'),
+                # Strasbourg: three spellings (live + two archive seasons).
+                ('espn-l1-3', 'Strasbourg', 'Lyon', '2026-11-28T19:45:00Z'),
+                ('espn-l1-4', 'RC Strasbourg', 'Nice', '2023-05-27T21:00:00Z'),
+                ('espn-l1-5', 'RC Strasbourg Alsace', 'Toulouse', '2026-05-17T21:00:00Z'),
+                # Auxerre: archive spelling + ESPN spelling.
+                ('espn-l1-6', 'Auxerre', 'Nantes', '2026-05-17T21:00:00Z'),
+                ('espn-l1-7', 'AJ Auxerre', 'Reims', '2026-11-29T19:00:00Z'),
+                # Marseille: short form + 2022-23 long form.
+                ('espn-l1-8', 'Marseille', 'Toulouse', '2026-05-17T21:00:00Z'),
+                ('espn-l1-9', 'Olympique Marseille', 'Reims', '2023-05-27T21:00:00Z'),
+                # Lens: short form + 2022-23 long form.
+                ('espn-l1-10', 'Lens', 'Nice', '2026-05-17T21:00:00Z'),
+                ('espn-l1-11', 'RC Lens', 'Lorient', '2023-05-27T21:00:00Z'),
+            ]
+            for mid, home, away, kickoff in fixtures:
+                server.save_match(c, _match(mid, home, away, 2, 1, kickoff,
+                                            league='Ligue 1'), 'espn')
+        canonical = CanonicalStore(self.canonical_path)
+        # Lineups filed under the live spellings only — the archive
+        # halves must still see them after the fix.
+        canonical.record_source('espn', 'lineup', 'espn-l1-2:stade-rennais',
+                                {'team': 'Stade Rennais', 'fixture_id': 'espn-l1-2',
+                                 'players': [{'name': 'A. Kalimuendo', 'starter': True, 'position': 'Forward', 'number': 9},
+                                             {'name': 'B. Bourigeaud', 'starter': True, 'position': 'Midfielder', 'number': 14}]})
+        canonical.record_source('espn', 'lineup', 'espn-l1-3:strasbourg',
+                                {'team': 'Strasbourg', 'fixture_id': 'espn-l1-3',
+                                 'players': [{'name': 'E. Emegha', 'starter': True, 'position': 'Forward', 'number': 9}]})
+
+    def test_team_key_aliases_unite_ligue1_spellings(self):
+        from services.api.providers.identity import team_key
+        cases = [('Stade Rennais', 'rennes'), ('RC Strasbourg', 'strasbourg'),
+                 ('RC Strasbourg Alsace', 'strasbourg'), ('AJ Auxerre', 'auxerre'),
+                 ('Olympique Marseille', 'marseille'), ('RC Lens', 'lens')]
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(team_key(name), expected)
+
+    def test_rennes_hub_unifies_archive_and_live(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'rennes')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['stats']['played'], 2)
+        self.assertIn('A. Kalimuendo', [p['name'] for p in hub['squad']])
+        self.assertIn('B. Bourigeaud', [p['name'] for p in hub['squad']])
+        hub2 = build_team_hub(self.store.connect, self.canonical_path, 'stade-rennais')
+        self.assertIsNotNone(hub2)
+        self.assertEqual(hub2['stats']['played'], 2)
+        self.assertEqual(len(hub2['squad']), len(hub['squad']))
+
+    def test_strasbourg_hub_unifies_three_spellings(self):
+        for ref in ('strasbourg', 'rc-strasbourg', 'rc-strasbourg-alsace'):
+            with self.subTest(ref=ref):
+                hub = build_team_hub(self.store.connect, self.canonical_path, ref)
+                self.assertIsNotNone(hub, f'/{ref}/ hub 404')
+                self.assertEqual(hub['stats']['played'], 3)
+                self.assertIn('E. Emegha', [p['name'] for p in hub['squad']])
+
+    def test_auxerre_marseille_lens_hubs_unify(self):
+        cases = [('auxerre', 'aj-auxerre', 2), ('marseille', 'olympique-marseille', 2),
+                 ('lens', 'rc-lens', 2)]
+        for short, long, played in cases:
+            with self.subTest(club=short):
+                hub = build_team_hub(self.store.connect, self.canonical_path, short)
+                hub2 = build_team_hub(self.store.connect, self.canonical_path, long)
+                self.assertIsNotNone(hub)
+                self.assertIsNotNone(hub2)
+                self.assertEqual(hub['stats']['played'], played)
+                self.assertEqual(hub2['stats']['played'], played)
+
+
 class StatsScopePluralTests(unittest.TestCase):
     """stats_scope must say '1 stored finished match' (singular).
 
