@@ -432,6 +432,80 @@ class NicknameHubTests(unittest.TestCase):
                                                  self.canonical_path, ref))
 
 
+class ExactAliasHubTests(unittest.TestCase):
+    """Exact-alias club names ('athletic-bilbao' -> Athletic Club).
+
+    Root cause (verified live 2026-12-04, audit cycle 175): the
+    famous English name 'Athletic Bilbao' 404'd on both
+    /api/teams/<slug>/hub and /team/<slug> although the club's data
+    is healthy (legal form 'athletic-club' 200, squad 24, played
+    153). NO existing resolver rule can reach it: 'bilbao' is a
+    city token absent from the legal name 'Athletic Club', so the
+    cycle-103 subset rule misses it; 'club' is a generic token
+    dropped by team_key, so the only subset-reachable token set is
+    {'athletic'} — shared by every Athletic (Charlton, Dover,
+    Oldham, Wigan...) and refused by the one-team_key guard (the
+    '<legal>-fc' probe 404s for the same reason); and it is not a
+    nickname or an initialism. The fix maps the exact ref key to
+    the club's canonical team_key in find_team only — team_key
+    itself is untouched, so match/player de-dup identity cannot
+    shift — and resolves to a stored row with that key.
+    """
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        self.primary_path = Path('/tmp') / 'kooora-hubexact.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubexact-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            server.save_match(c, _match('espn-ex-1', 'Athletic Club', 'Real Madrid', 2, 1,
+                                        '2026-11-22T19:45:00Z', league='La Liga'), 'espn')
+            # Other Athletics — the bare 'athletic' token must stay ambiguous.
+            server.save_match(c, _match('espn-ex-2', 'Charlton Athletic', 'Dover Athletic', 1, 0,
+                                        '2026-11-22T15:00:00Z', league='Championship'), 'espn')
+
+    def test_athletic_bilbao_resolves_to_athletic_club(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'athletic-bilbao')
+        self.assertIsNotNone(hub, '/athletic-bilbao/ hub 404')
+        self.assertEqual(hub['team']['name'], 'Athletic Club')
+        self.assertEqual(hub['stats']['played'], 1)
+
+    def test_athletic_bilbao_without_its_club_stays_unresolved(self):
+        # The alias must not fabricate a club: a store holding only
+        # Charlton Athletic must not resolve 'athletic-bilbao' to
+        # anything (no stored row keys 'athletic').
+        from services.api.db import PrimaryStore
+        p = Path('/tmp') / 'kooora-hubexact-absent.db'
+        cp = Path('/tmp') / 'kooora-hubexact-absent-canonical.db'
+        p.unlink(missing_ok=True); cp.unlink(missing_ok=True)
+        store = PrimaryStore(p)
+        with store.connect() as c:
+            c.executescript(store.schema_sql())
+            server.save_match(c, _match('espn-ex-absent', 'Charlton Athletic', 'Dover Athletic',
+                                        1, 0, '2026-11-22T15:00:00Z', league='Championship'), 'espn')
+        self.assertIsNone(build_team_hub(store.connect, cp, 'athletic-bilbao'))
+
+    def test_bare_athletic_and_bilbao_stay_unresolved(self):
+        # 'athletic' is shared by Athletic Club, Charlton Athletic
+        # and Dover Athletic — the one-team_key guard still refuses.
+        # 'bilbao' matches no stored token set and no initials.
+        for ref in ('athletic', 'bilbao'):
+            with self.subTest(ref=ref):
+                self.assertIsNone(build_team_hub(self.store.connect,
+                                                 self.canonical_path, ref))
+
+    def test_legal_athletic_club_still_resolves(self):
+        # The legal form resolves through the stored id
+        # ('team:athletic-club') exactly as before.
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'athletic-club')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['team']['name'], 'Athletic Club')
+        self.assertEqual(hub['stats']['played'], 1)
+
+
 class Ligue1SplitHubTests(unittest.TestCase):
     """Ligue 1 clubs split across provider spellings (audit cycle 159).
 

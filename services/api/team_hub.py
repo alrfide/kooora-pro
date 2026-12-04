@@ -75,6 +75,24 @@ _NICKNAME_ALIASES = {
     'bluebirds': 'cardiff city',
 }
 
+# Exact short-form aliases, mapped to the club's canonical team_key
+# (audit cycle 175, verified live 2026-12-04): a famous name whose
+# tokens can NEVER reach its club through the subset rule — the ONLY
+# entry is 'athletic bilbao' for Athletic Club. 'bilbao' is a city
+# token absent from the legal name, so the cycle-103 subset rule
+# misses it; 'club' is a generic token dropped by team_key, so the
+# only subset-reachable token set is {'athletic'} — shared by every
+# Athletic (Charlton, Dover, Oldham, Wigan...) and refused by the
+# one-team_key guard (the '<legal>-fc' probe 404s for the same
+# reason); and it is neither a nickname nor an initialism. The alias
+# maps the exact ref key to the club's canonical team_key and
+# resolves to a stored row with that key — never in team_key itself,
+# so match/player de-dup identity is untouched. Variant spellings
+# share the key, so the first row is the club (same rule as the
+# multi-row Leverkusen case). A ref whose club is absent from the
+# store falls through to the subset/initialism rules, then None.
+_EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic'}
+
 
 def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
     """Every stored identity of one club: (team ids, canonical keys).
@@ -165,13 +183,23 @@ def find_team(connect: Callable, team_ref: str):
         # before the subset rule runs — the guard below still
         # refuses when the expanded tokens match two clubs.
         ref_key = team_key(ref.removeprefix('team:'))
+        rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
+        # Exact-alias resolution (audit cycle 175): the ref key matches
+        # _EXACT_TEAM_ALIASES verbatim, so resolve to a stored row
+        # whose team_key is the mapped target; a missing club falls
+        # through to the subset/initialism rules below, then None.
+        exact_target = _EXACT_TEAM_ALIASES.get(ref_key)
+        if exact_target is not None:
+            exact_rows = [dict(r) for r in rows
+                          if team_key(r['name']) == exact_target]
+            if exact_rows:
+                return exact_rows[0]
         nickname = _NICKNAME_ALIASES.get(ref_key)
         if nickname is not None:
             ref_tokens = set(nickname.split())
         else:
             ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
                           for t in ref_key.split()}
-        rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
         if ref_tokens:
             matches = [dict(r) for r in rows
                        if ref_tokens <= set(team_key(r['name']).split())]
