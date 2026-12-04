@@ -174,6 +174,20 @@ class FrontendPhase6Tests(unittest.TestCase):
         self.assertIn('hub.generated_at', team_module)
         self.assertIn("generatedWord:'Generated'", self.app)
 
+    def test_club_hub_metadata_only_player_is_plain_text(self):
+        # Audit cycle 154: a squad member with appearances null comes
+        # from the canonical roster only (TheSportsDB) and has no
+        # persisted lineup/event record, so /api/players/profile errors
+        # for them — rendering their name as a player-link button is a
+        # dead affordance (live: Wolfsburg's whole 10-man squad, e.g.
+        # Christian Eriksen). The button must be gated on a numeric
+        # appearances value; null renders plain text. The gate is
+        # `!= null`, not `> 0`: an events-only scorer (Füllkrug: 0
+        # appearances, 11 goals) has a working profile.
+        team_module = (ROOT / 'apps' / 'web' / 'views' / 'team.js').read_text(encoding='utf-8')
+        self.assertIn('const nameHtml=p.appearances!=null?', team_module)
+        self.assertIn('data-player-link', team_module)
+
     def test_news_and_standings_surface_freshness(self):
         self.assertIn('freshnessHtml(data)', self.app)
         self.assertIn('freshnessHtml(table)', self.app)

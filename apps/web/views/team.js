@@ -23,7 +23,13 @@ function thPosGroup(p){
 }
 function thPlayerHtml(p,teamNameStr){
  const age=thAge(p.date_of_birth);
- return `<div class="hub-player">${p.photo?`<img class="player-photo squad-photo" src="${esc(p.photo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}<b>${p.number?esc(p.number)+' · ':''}<button type="button" class="player-link" data-player-link data-player="${esc(p.name||'')}" data-team="${esc(teamNameStr||'')}">${esc(p.name||'')}</button></b><span>${esc(p.position||'—')}${p.nationality?' · '+esc(p.nationality):''}${age?' · '+esc(t('hubAge'))+' '+esc(age):''}</span><small>${p.appearances!=null?esc(p.appearances)+' '+esc(t('appsWord'))+' · ':''}${esc(p.source||'')}</small></div>`;
+ // Audit cycle 154: a metadata-only squad member (appearances null)
+ // has no persisted lineup/event record, so /api/players/profile
+ // errors for them — their name renders as plain text, never as a
+ // player-link button into an error state. The gate is != null, not
+ // > 0: an events-only scorer (0 appearances) has a working profile.
+ const nameHtml=p.appearances!=null?`<button type="button" class="player-link" data-player-link data-player="${esc(p.name||'')}" data-team="${esc(teamNameStr||'')}">${esc(p.name||'')}</button>`:esc(p.name||'');
+ return `<div class="hub-player">${p.photo?`<img class="player-photo squad-photo" src="${esc(p.photo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}<b>${p.number?esc(p.number)+' · ':''}${nameHtml}</b><span>${esc(p.position||'—')}${p.nationality?' · '+esc(p.nationality):''}${age?' · '+esc(t('hubAge'))+' '+esc(age):''}</span><small>${p.appearances!=null?esc(p.appearances)+' '+esc(t('appsWord'))+' · ':''}${esc(p.source||'')}</small></div>`;
 }
 function thSquadHtml(hub){
  const squad=hub.squad||[];
