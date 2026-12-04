@@ -562,6 +562,24 @@ class ExactAliasHubTests(unittest.TestCase):
     never match (it keys 'inter miami'), so the resolution is
     unambiguous by construction and the guard test below proves
     Inter Miami still resolves distinctly.
+
+    Cycle 184 adds the club's standard English name 'inter-milan':
+    it 404'd live on both surfaces although the data is healthy
+    ('inter' 200, squad 23, played 152) and every sibling common
+    form resolves (ac-milan, fc-barcelona, paris-saint-germain,
+    atletico-madrid, athletic-bilbao, feyenoord, eintracht-frankfurt,
+    real-sociedad — all 200 the same cycle). Root cause is subtler
+    than a missing token: team_key ALREADY folds 'inter milan' to
+    'inter' (via _NAME_ALIASES, correct for de-dup identity), so
+    find_team's subset rule sees the single token {'inter'} — which
+    matches TWO keys live ('inter' and 'inter miami') and the
+    one-team_key guard refuses it. Worse, in a store WITHOUT Inter
+    the fall-through mis-resolved it to Inter Miami CF (proven by
+    the TDD negative control on the old code). The fix is an exact
+    entry keyed 'inter' — the ref_key AFTER folding, since an entry
+    keyed 'inter milan' would never be consulted — and the exact
+    branch is now authoritative: a missing target club resolves to
+    None instead of falling through to a wrong club.
     """
 
     def setUp(self):
@@ -661,6 +679,36 @@ class ExactAliasHubTests(unittest.TestCase):
         hub = build_team_hub(self.store.connect, self.canonical_path, 'inter')
         self.assertIsNotNone(hub)
         self.assertEqual(hub['team']['name'], 'Inter')
+
+    def test_inter_milan_resolves_to_inter(self):
+        # Cycle 184: 'inter-milan' is the club's standard English
+        # name — it 404'd live on both surfaces although the data
+        # is healthy ('inter' 200, squad 23, played 152). team_key
+        # folds 'inter milan' to 'inter', so the subset rule sees
+        # the single token {'inter'} and the guard refuses it
+        # (two keys match live); the exact entry is keyed 'inter'
+        # — the ref_key AFTER folding.
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'inter-milan')
+        self.assertIsNotNone(hub, '/inter-milan/ hub 404')
+        self.assertEqual(hub['team']['name'], 'Inter')
+        self.assertEqual(hub['stats']['played'], 1)
+
+    def test_inter_milan_without_inter_stays_unresolved(self):
+        # The alias must not fabricate a club — and must not fall
+        # through to a WRONG one: on the old code this resolved to
+        # Inter Miami CF (the subset rule matched {'inter'} to its
+        # key 'inter miami'). The exact branch is authoritative:
+        # a missing target club resolves to None.
+        from services.api.db import PrimaryStore
+        p = Path('/tmp') / 'kooora-hubexact-miami2.db'
+        cp = Path('/tmp') / 'kooora-hubexact-miami2-canonical.db'
+        p.unlink(missing_ok=True); cp.unlink(missing_ok=True)
+        store = PrimaryStore(p)
+        with store.connect() as c:
+            c.executescript(store.schema_sql())
+            server.save_match(c, _match('espn-ex-miami2', 'Inter Miami CF', 'Chelsea',
+                                        3, 1, '2026-11-23T20:00:00Z', league='MLS'), 'espn')
+        self.assertIsNone(build_team_hub(store.connect, cp, 'inter-milan'))
 
 
 class Ligue1SplitHubTests(unittest.TestCase):

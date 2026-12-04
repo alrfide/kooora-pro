@@ -162,8 +162,12 @@ _NICKNAME_ALIASES = {
 # resolves to a stored row with that key — never in team_key itself,
 # so match/player de-dup identity is untouched. Variant spellings
 # share the key, so the first row is the club (same rule as the
-# multi-row Leverkusen case). A ref whose club is absent from the
-# store falls through to the subset/initialism rules, then None.
+# multi-row Leverkusen case).
+# The alias is AUTHORITATIVE (audit cycle 184): when the mapped
+# club is absent from the store the ref resolves to None — it must
+# NOT fall through to the subset rule, which can only resolve it to
+# a DIFFERENT club sharing a token (proven by TDD: 'inter-milan'
+# fell through to Inter Miami CF in a store without Inter).
 _EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic',
                         # Cycle 177: 'nerazzurri' (Inter) cannot live in
                         # _NICKNAME_ALIASES — its expanded tokens
@@ -173,7 +177,27 @@ _EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic',
                         # ref key to the single canonical key 'inter',
                         # which Inter Miami can never match (it keys
                         # 'inter miami').
-                        'nerazzurri': 'inter'}
+                        'nerazzurri': 'inter',
+                        # Cycle 184: 'inter' (Inter) — the entry is
+                        # keyed 'inter', NOT 'inter milan', because
+                        # team_key ALREADY folds 'inter milan' (and
+                        # 'internazionale milano') to 'inter' via
+                        # _NAME_ALIASES, so by the time find_team
+                        # looks the exact table up, ref_key IS
+                        # 'inter'. An entry keyed 'inter milan'
+                        # would never be consulted. It is safe:
+                        # plain 'inter' never reaches this code
+                        # (the stored-id early return catches it),
+                        # so the entry only fires for the folded
+                        # aliases — and its target 'inter' can never
+                        # match 'inter miami'. Without it the subset
+                        # guard refuses (token {'inter'} matches two
+                        # keys live) so 'inter-milan' 404'd on both
+                        # surfaces although the data is healthy
+                        # ('inter' 200, squad 23, played 152) — and
+                        # in a store without Inter it mis-resolved
+                        # to Inter Miami CF.
+                        'inter': 'inter'}
 
 
 def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
@@ -268,14 +292,17 @@ def find_team(connect: Callable, team_ref: str):
         rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
         # Exact-alias resolution (audit cycle 175): the ref key matches
         # _EXACT_TEAM_ALIASES verbatim, so resolve to a stored row
-        # whose team_key is the mapped target; a missing club falls
-        # through to the subset/initialism rules below, then None.
+        # whose team_key is the mapped target. Authoritative (cycle
+        # 184): when the mapped club is absent the ref is unresolved
+        # (None) — falling through to the subset rule could only
+        # resolve it to a DIFFERENT club sharing a token.
         exact_target = _EXACT_TEAM_ALIASES.get(ref_key)
         if exact_target is not None:
             exact_rows = [dict(r) for r in rows
                           if team_key(r['name']) == exact_target]
             if exact_rows:
                 return exact_rows[0]
+            return None
         nickname = _NICKNAME_ALIASES.get(ref_key)
         if nickname is not None:
             ref_tokens = set(nickname.split())
