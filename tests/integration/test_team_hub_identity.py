@@ -248,6 +248,10 @@ class ShortFormHubTests(unittest.TestCase):
                 # (initials of Paris Saint-Germain) resolves uniquely.
                 ('espn-sf-13', 'Paris Saint-Germain', 'Marseille', 'Ligue 1'),
                 ('espn-sf-14', 'Paris FC', 'Toulouse', 'Ligue 1'),
+                # Cycle 176: Atlético Madrid shares the 'madrid'
+                # token with Real Madrid, so bare 'madrid' must stay
+                # ambiguous (like 'paris' above).
+                ('espn-sf-15', 'Atlético Madrid', 'Getafe', 'La Liga'),
             ]
             for mid, home, away, league in fixtures:
                 server.save_match(c, _match(mid, home, away, 2, 1,
@@ -279,7 +283,9 @@ class ShortFormHubTests(unittest.TestCase):
         # Real Madrid/Sociedad, 'united' by Manchester/Newcastle
         # United — guessing one would send users to the wrong club.
         # 'paris' is shared by Paris FC and Paris Saint-Germain.
-        for ref in ('city', 'real', 'united', 'paris'):
+        # 'madrid' (cycle 176) is shared by Real Madrid and
+        # Atlético Madrid.
+        for ref in ('city', 'real', 'united', 'paris', 'madrid'):
             with self.subTest(ref=ref):
                 self.assertIsNone(build_team_hub(self.store.connect,
                                                  self.canonical_path, ref))
@@ -351,6 +357,17 @@ class NicknameHubTests(unittest.TestCase):
     Deliberately NOT mapped: 'eagles' — it already resolves live to
     Go Ahead Eagles (Dutch club) via the subset rule, so mapping it
     to Crystal Palace would steal a working resolution.
+
+    Cycle 176 adds three more world-famous nicknames ('barca',
+    'juve', 'atleti') — same live verification (nickname 404, legal
+    form 200 with a real squad, '<legal>-fc' probe 200). 'barca'
+    passes the one-key guard live because Barcelona SC shares the
+    'barcelona' team_key ('sc' is generic), so both Barcelonas are
+    one key; 'atleti' has no live collision because Atlético Mineiro
+    has no row in the live store, and the guard fails safe to 404 if
+    one ever appears. 'madrid' stays deliberately unmapped — Real
+    Madrid and Atlético Madrid share the token, so it is ambiguous
+    like 'paris' (asserted in ShortFormHubTests).
     """
 
     # (nickname, stored legal name) — the stored name is the exact
@@ -379,7 +396,11 @@ class NicknameHubTests(unittest.TestCase):
              ('canaries', 'Norwich City'),
              ('rams', 'Derby County'),
              ('swans', 'Swansea City'),
-             ('bluebirds', 'Cardiff City')]
+             ('bluebirds', 'Cardiff City'),
+             # Cycle 176: world-famous nicknames beyond England.
+             ('barca', 'Barcelona'),
+             ('juve', 'Juventus'),
+             ('atleti', 'Atlético Madrid')]
 
     def setUp(self):
         from services.api.db import PrimaryStore
@@ -425,8 +446,10 @@ class NicknameHubTests(unittest.TestCase):
         # 'yellows' is no club's mapped nickname and matches no
         # stored token set; 'eagles' is deliberately unmapped (it
         # resolves live to Go Ahead Eagles) and must not resolve
-        # here either — this store holds no Eagles row.
-        for ref in ('yellows', 'eagles'):
+        # here either — this store holds no Eagles row. 'reds' and
+        # 'blues' (cycle 176) are shared by many clubs, so they stay
+        # unmapped and unresolved like 'madrid' (ShortFormHubTests).
+        for ref in ('yellows', 'eagles', 'reds', 'blues'):
             with self.subTest(ref=ref):
                 self.assertIsNone(build_team_hub(self.store.connect,
                                                  self.canonical_path, ref))

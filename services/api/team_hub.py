@@ -47,6 +47,16 @@ _REF_TOKEN_ALIASES = {'man': 'manchester', 'utd': 'united', 'u': 'united'}
 # Deliberately NOT mapped: 'eagles' — it already resolves live to
 # Go Ahead Eagles via the subset rule, so mapping it to Crystal
 # Palace would steal a working resolution.
+# Cycle 176 (2026-12-04) adds three world-famous nicknames beyond
+# England, same live verification: 'barca' (legal form 200, squad
+# 23), 'juve' (200, squad 23), 'atleti' (200, squad 24). 'barca'
+# passes the one-key guard live because Barcelona SC shares the
+# 'barcelona' team_key ('sc' is generic), so both Barcelonas are
+# one key; 'atleti' has no live collision — Atlético Mineiro has no
+# row in the live store — and the guard fails safe to 404 if one
+# ever appears. 'madrid' stays deliberately unmapped: Real Madrid
+# and Atlético Madrid share the token, so it is ambiguous like
+# 'paris' (asserted in test_team_hub_identity.ShortFormHubTests).
 _NICKNAME_ALIASES = {
     'wolves': 'wolverhampton wanderers',
     'spurs': 'tottenham hotspur',
@@ -73,6 +83,10 @@ _NICKNAME_ALIASES = {
     'rams': 'derby county',
     'swans': 'swansea city',
     'bluebirds': 'cardiff city',
+    # Cycle 176: world-famous nicknames beyond England.
+    'barca': 'barcelona',
+    'juve': 'juventus',
+    'atleti': 'atletico madrid',
 }
 
 # Exact short-form aliases, mapped to the club's canonical team_key
