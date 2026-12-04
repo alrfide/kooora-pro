@@ -329,5 +329,47 @@ class ShortFormHubTests(unittest.TestCase):
                                          self.canonical_path, 'zzz-no-club'))
 
 
+class StatsScopePluralTests(unittest.TestCase):
+    """stats_scope must say '1 stored finished match' (singular).
+
+    Root cause (verified live 2026-12-04, audit cycle 148): the hub
+    always wrote 'matches', so low-history clubs (Benfica live:
+    played 1) showed 'Computed from 1 stored finished matches
+    only.' — a grammar slip on a real-data label rendered in
+    <small> on the club page (apps/web/views/team.js).
+    """
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        self.primary_path = Path('/tmp') / 'kooora-hubscope.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubscope-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            # Benfica plays 3 (2 home + 1 away), Porto 2, Sporting 1.
+            server.save_match(c, _match('espn-sc-1', 'SL Benfica', 'FC Porto', 1, 0,
+                                        '2026-11-22T19:45:00Z', league='Primeira Liga'), 'espn')
+            server.save_match(c, _match('espn-sc-2', 'SL Benfica', 'Sporting CP', 2, 2,
+                                        '2026-11-29T19:45:00Z', league='Primeira Liga'), 'espn')
+            server.save_match(c, _match('espn-sc-3', 'FC Porto', 'SL Benfica', 0, 1,
+                                        '2026-11-22T19:45:00Z', league='Primeira Liga'), 'espn')
+
+    def test_one_match_is_singular(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'Sporting CP')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['stats']['played'], 1)
+        self.assertEqual(hub['stats_scope'],
+                         'Computed from 1 stored finished match only.')
+
+    def test_two_matches_stay_plural(self):
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'FC Porto')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['stats']['played'], 2)
+        self.assertEqual(hub['stats_scope'],
+                         'Computed from 2 stored finished matches only.')
+
+
 if __name__ == '__main__':
     unittest.main()
