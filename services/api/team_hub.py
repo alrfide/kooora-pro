@@ -27,6 +27,54 @@ GOAL_TYPES = {'goal', 'penalty_goal'}
 # Manchester clubs' data is healthy.
 _REF_TOKEN_ALIASES = {'man': 'manchester', 'utd': 'united', 'u': 'united'}
 
+# Famous club nicknames, mapped to the club's canonical tokens
+# (audit cycle 168, verified live 2026-12-04): fans type 'wolves',
+# 'spurs', 'gunners' ... and 25 of them 404'd on both surfaces
+# although the clubs' data is healthy (legal forms 200 with real
+# squads). A nickname is neither a subset of the stored name's
+# tokens nor the club's initials, so both the cycle-103 subset rule
+# and the cycle-103 initialism missed it. The nickname expands here,
+# in the REF tokens only — never in team_key itself, so match/player
+# de-dup identity is untouched — and the expanded tokens go through
+# the same subset + one-team_key guard, so a nickname whose expanded
+# tokens match two clubs (or none) stays unresolved instead of
+# guessing. Values are team_key forms of the legal names
+# ('brighton hove albion', 'bournemouth' with generic 'afc' already
+# dropped). Every entry was verified live before inclusion: the
+# nickname 404'd, the legal form 200'd, and a '<legal>-fc' probe
+# 200'd (the probe exercises the same subset path with the exact
+# expanded tokens, proving the guard passes in the live store).
+# Deliberately NOT mapped: 'eagles' — it already resolves live to
+# Go Ahead Eagles via the subset rule, so mapping it to Crystal
+# Palace would steal a working resolution.
+_NICKNAME_ALIASES = {
+    'wolves': 'wolverhampton wanderers',
+    'spurs': 'tottenham hotspur',
+    'gunners': 'arsenal',
+    'toffees': 'everton',
+    'hammers': 'west ham united',
+    'magpies': 'newcastle united',
+    'seagulls': 'brighton hove albion',
+    'villans': 'aston villa',
+    'cottagers': 'fulham',
+    'bees': 'brentford',
+    'cherries': 'bournemouth',
+    'foxes': 'leicester city',
+    'saints': 'southampton',
+    'tractor boys': 'ipswich town',
+    'black cats': 'sunderland',
+    'peacocks': 'leeds united',
+    'red devils': 'manchester united',
+    'clarets': 'burnley',
+    'hornets': 'watford',
+    'baggies': 'west bromwich albion',
+    'blades': 'sheffield united',
+    'canaries': 'norwich city',
+    'rams': 'derby county',
+    'swans': 'swansea city',
+    'bluebirds': 'cardiff city',
+}
+
 
 def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
     """Every stored identity of one club: (team ids, canonical keys).
@@ -111,8 +159,18 @@ def find_team(connect: Callable, team_ref: str):
         # in team_key itself, so match/player de-dup identity is
         # untouched. The one-team_key guard still refuses bare
         # 'man' (both Manchester clubs), 'utd'/'u' (every United).
-        ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
-                      for t in team_key(ref.removeprefix('team:')).split()}
+        # Nickname expansion (audit cycle 168, verified live
+        # 2026-12-04): a famous nickname ('wolves', 'spurs',
+        # 'gunners', ...) expands to the club's canonical tokens
+        # before the subset rule runs — the guard below still
+        # refuses when the expanded tokens match two clubs.
+        ref_key = team_key(ref.removeprefix('team:'))
+        nickname = _NICKNAME_ALIASES.get(ref_key)
+        if nickname is not None:
+            ref_tokens = set(nickname.split())
+        else:
+            ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
+                          for t in ref_key.split()}
         rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
         if ref_tokens:
             matches = [dict(r) for r in rows
@@ -124,7 +182,6 @@ def find_team(connect: Callable, team_ref: str):
         # club's canonical tokens. Resolve ONLY when exactly one
         # stored club's initials match, so a bare 'fc'/'ac' shared
         # by many clubs never guesses.
-        ref_key = team_key(ref.removeprefix('team:'))
         if ' ' not in ref_key and len(ref_key) >= 2:
             initialed = [dict(r) for r in rows
                          if ''.join(t[:1] for t in team_key(r['name']).split()) == ref_key]

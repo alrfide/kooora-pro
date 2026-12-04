@@ -329,6 +329,109 @@ class ShortFormHubTests(unittest.TestCase):
                                          self.canonical_path, 'zzz-no-club'))
 
 
+class NicknameHubTests(unittest.TestCase):
+    """Famous club nicknames ('wolves', 'spurs', 'gunners', ...).
+
+    Root cause (verified live 2026-12-04, audit cycle 168): 25 famous
+    nicknames 404'd on both /api/teams/<slug>/hub and /team/<slug>
+    although every club's data is healthy (legal forms 200 with real
+    squads). A nickname is neither a subset of the stored name's
+    tokens ('wolves' vs 'Wolverhampton Wanderers') nor the club's
+    initials, so both the cycle-103 subset rule and the cycle-103
+    initialism missed it. The fix expands the nickname to the club's
+    canonical tokens in the REF only — never in team_key — and the
+    expanded tokens go through the same subset + one-team_key guard,
+    so a nickname whose expanded tokens match two clubs (or none)
+    stays unresolved instead of guessing.
+
+    Every nickname below was verified live before inclusion: the
+    nickname 404'd, the legal form 200'd, and a '<legal>-fc' probe
+    200'd (the probe exercises the same subset path with the exact
+    expanded tokens, proving the guard passes in the live store).
+    Deliberately NOT mapped: 'eagles' — it already resolves live to
+    Go Ahead Eagles (Dutch club) via the subset rule, so mapping it
+    to Crystal Palace would steal a working resolution.
+    """
+
+    # (nickname, stored legal name) — the stored name is the exact
+    # display name save_match files in the primary store.
+    CASES = [('wolves', 'Wolverhampton Wanderers'),
+             ('spurs', 'Tottenham Hotspur'),
+             ('gunners', 'Arsenal'),
+             ('toffees', 'Everton'),
+             ('hammers', 'West Ham United'),
+             ('magpies', 'Newcastle United'),
+             ('seagulls', 'Brighton & Hove Albion'),
+             ('villans', 'Aston Villa'),
+             ('cottagers', 'Fulham'),
+             ('bees', 'Brentford'),
+             ('cherries', 'AFC Bournemouth'),
+             ('foxes', 'Leicester City'),
+             ('saints', 'Southampton'),
+             ('tractor-boys', 'Ipswich Town'),
+             ('black-cats', 'Sunderland'),
+             ('peacocks', 'Leeds United'),
+             ('red-devils', 'Manchester United'),
+             ('clarets', 'Burnley'),
+             ('hornets', 'Watford'),
+             ('baggies', 'West Bromwich Albion'),
+             ('blades', 'Sheffield United'),
+             ('canaries', 'Norwich City'),
+             ('rams', 'Derby County'),
+             ('swans', 'Swansea City'),
+             ('bluebirds', 'Cardiff City')]
+
+    def setUp(self):
+        from services.api.db import PrimaryStore
+        self.primary_path = Path('/tmp') / 'kooora-hubnick.db'
+        self.canonical_path = Path('/tmp') / 'kooora-hubnick-canonical.db'
+        self.primary_path.unlink(missing_ok=True)
+        self.canonical_path.unlink(missing_ok=True)
+        self.store = PrimaryStore(self.primary_path)
+        with self.store.connect() as c:
+            c.executescript(self.store.schema_sql())
+            for i, (_, legal) in enumerate(self.CASES):
+                server.save_match(c, _match(f'espn-nick-{i}', legal, 'Chelsea',
+                                             2, 1, '2026-11-22T19:45:00Z',
+                                             league='Premier League'), 'espn')
+
+    def test_nicknames_resolve_to_their_club(self):
+        for ref, expected in self.CASES:
+            with self.subTest(ref=ref):
+                hub = build_team_hub(self.store.connect,
+                                     self.canonical_path, ref)
+                self.assertIsNotNone(hub, f'/{ref}/ hub 404')
+                self.assertEqual(hub['team']['name'], expected)
+
+    def test_nickname_without_its_club_stays_unresolved(self):
+        # The alias must not fabricate a club: a store holding only
+        # Arsenal must not resolve 'wolves' or 'red-devils' to
+        # anything (their expanded tokens match no stored row).
+        from services.api.db import PrimaryStore
+        p = Path('/tmp') / 'kooora-hubnick-absent.db'
+        cp = Path('/tmp') / 'kooora-hubnick-absent-canonical.db'
+        p.unlink(missing_ok=True); cp.unlink(missing_ok=True)
+        store = PrimaryStore(p)
+        with store.connect() as c:
+            c.executescript(store.schema_sql())
+            server.save_match(c, _match('espn-nick-absent', 'Arsenal', 'Chelsea',
+                                        2, 1, '2026-11-22T19:45:00Z',
+                                        league='Premier League'), 'espn')
+        for ref in ('wolves', 'red-devils', 'spurs'):
+            with self.subTest(ref=ref):
+                self.assertIsNone(build_team_hub(store.connect, cp, ref))
+
+    def test_unmapped_nickname_stays_unresolved(self):
+        # 'yellows' is no club's mapped nickname and matches no
+        # stored token set; 'eagles' is deliberately unmapped (it
+        # resolves live to Go Ahead Eagles) and must not resolve
+        # here either — this store holds no Eagles row.
+        for ref in ('yellows', 'eagles'):
+            with self.subTest(ref=ref):
+                self.assertIsNone(build_team_hub(self.store.connect,
+                                                 self.canonical_path, ref))
+
+
 class Ligue1SplitHubTests(unittest.TestCase):
     """Ligue 1 clubs split across provider spellings (audit cycle 159).
 
