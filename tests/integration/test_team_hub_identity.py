@@ -368,6 +368,21 @@ class NicknameHubTests(unittest.TestCase):
     one ever appears. 'madrid' stays deliberately unmapped — Real
     Madrid and Atlético Madrid share the token, so it is ambiguous
     like 'paris' (asserted in ShortFormHubTests).
+
+    Cycle 177 adds eight more world-famous nicknames beyond England
+    ('merengues', 'rossoneri', 'giallorossi', 'partenopei',
+    'bianconeri', 'bvb', 'blaugrana', 'viola') — same live
+    verification (nickname 404, legal form 200 with a real squad:
+    Real Madrid 24, AC Milan 24, AS Roma 21, Napoli 19, Juventus
+    23, Borussia Dortmund 25, Barcelona 23, Fiorentina 22;
+    '<legal>-fc' probe 200 for each). One famous nickname is
+    deliberately NOT here: 'nerazzurri' — its expanded tokens
+    {'inter'} match TWO team_keys live ('inter' and 'inter miami'),
+    so the subset guard refuses it (the '<legal>-fc' probe 'inter-fc'
+    404s live for the same reason while 'inter' itself 200s via the
+    exact-name match). It is mapped instead in _EXACT_TEAM_ALIASES
+    (ExactAliasHubTests), which targets the single canonical key
+    'inter' that Inter Miami can never match (it keys 'inter miami').
     """
 
     # (nickname, stored legal name) — the stored name is the exact
@@ -400,7 +415,16 @@ class NicknameHubTests(unittest.TestCase):
              # Cycle 176: world-famous nicknames beyond England.
              ('barca', 'Barcelona'),
              ('juve', 'Juventus'),
-             ('atleti', 'Atlético Madrid')]
+             ('atleti', 'Atlético Madrid'),
+             # Cycle 177: eight more world-famous nicknames beyond England.
+             ('merengues', 'Real Madrid'),
+             ('rossoneri', 'AC Milan'),
+             ('giallorossi', 'AS Roma'),
+             ('partenopei', 'Napoli'),
+             ('bianconeri', 'Juventus'),
+             ('bvb', 'Borussia Dortmund'),
+             ('blaugrana', 'Barcelona'),
+             ('viola', 'Fiorentina')]
 
     def setUp(self):
         from services.api.db import PrimaryStore
@@ -473,6 +497,17 @@ class ExactAliasHubTests(unittest.TestCase):
     the club's canonical team_key in find_team only — team_key
     itself is untouched, so match/player de-dup identity cannot
     shift — and resolves to a stored row with that key.
+
+    Cycle 177 adds a nickname that can ONLY live here: 'nerazzurri'
+    (Inter). Its nickname-table expansion would be {'inter'}, which
+    matches TWO team_keys live ('inter' and 'inter miami'), so the
+    subset guard refuses it — proven live: the '<legal>-fc' probe
+    'inter-fc' 404s while 'inter' itself 200s via the exact-name
+    match. The exact table maps the verbatim ref key 'nerazzurri'
+    to the single canonical key 'inter', which Inter Miami can
+    never match (it keys 'inter miami'), so the resolution is
+    unambiguous by construction and the guard test below proves
+    Inter Miami still resolves distinctly.
     """
 
     def setUp(self):
@@ -489,6 +524,13 @@ class ExactAliasHubTests(unittest.TestCase):
             # Other Athletics — the bare 'athletic' token must stay ambiguous.
             server.save_match(c, _match('espn-ex-2', 'Charlton Athletic', 'Dover Athletic', 1, 0,
                                         '2026-11-22T15:00:00Z', league='Championship'), 'espn')
+            # Cycle 177: Inter + Inter Miami CF — 'nerazzurri' must
+            # resolve to Inter although its nickname-table tokens
+            # {'inter'} match both keys; Inter Miami must stay distinct.
+            server.save_match(c, _match('espn-ex-3', 'Inter', 'Chelsea', 2, 0,
+                                        '2026-11-23T19:45:00Z', league='Serie A'), 'espn')
+            server.save_match(c, _match('espn-ex-4', 'Inter Miami CF', 'Chelsea', 3, 1,
+                                        '2026-11-23T20:00:00Z', league='MLS'), 'espn')
 
     def test_athletic_bilbao_resolves_to_athletic_club(self):
         hub = build_team_hub(self.store.connect, self.canonical_path, 'athletic-bilbao')
@@ -527,6 +569,44 @@ class ExactAliasHubTests(unittest.TestCase):
         self.assertIsNotNone(hub)
         self.assertEqual(hub['team']['name'], 'Athletic Club')
         self.assertEqual(hub['stats']['played'], 1)
+
+    def test_nerazzurri_resolves_to_inter(self):
+        # Cycle 177: 'nerazzurri' is Inter's world-famous nickname.
+        # It cannot live in the nickname table: its expanded tokens
+        # {'inter'} match two team_keys ('inter', 'inter miami'), so
+        # the subset guard refuses it — the exact table maps the
+        # verbatim ref to the single canonical key 'inter'.
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'nerazzurri')
+        self.assertIsNotNone(hub, '/nerazzurri/ hub 404')
+        self.assertEqual(hub['team']['name'], 'Inter')
+        self.assertEqual(hub['stats']['played'], 1)
+
+    def test_nerazzurri_without_inter_stays_unresolved(self):
+        # The alias must not fabricate a club: a store holding only
+        # Inter Miami CF must not resolve 'nerazzurri' to anything
+        # (no stored row keys 'inter').
+        from services.api.db import PrimaryStore
+        p = Path('/tmp') / 'kooora-hubexact-miami.db'
+        cp = Path('/tmp') / 'kooora-hubexact-miami-canonical.db'
+        p.unlink(missing_ok=True); cp.unlink(missing_ok=True)
+        store = PrimaryStore(p)
+        with store.connect() as c:
+            c.executescript(store.schema_sql())
+            server.save_match(c, _match('espn-ex-miami', 'Inter Miami CF', 'Chelsea',
+                                        3, 1, '2026-11-23T20:00:00Z', league='MLS'), 'espn')
+        self.assertIsNone(build_team_hub(store.connect, cp, 'nerazzurri'))
+
+    def test_inter_miami_still_distinct(self):
+        # The exact alias must not steal Inter Miami: 'inter-miami'
+        # still resolves through the subset rule to its own club,
+        # and bare 'inter' still resolves to Inter via exact name.
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'inter-miami')
+        self.assertIsNotNone(hub, '/inter-miami/ hub 404')
+        self.assertEqual(hub['team']['name'], 'Inter Miami CF')
+        self.assertEqual(hub['stats']['played'], 1)
+        hub = build_team_hub(self.store.connect, self.canonical_path, 'inter')
+        self.assertIsNotNone(hub)
+        self.assertEqual(hub['team']['name'], 'Inter')
 
 
 class Ligue1SplitHubTests(unittest.TestCase):

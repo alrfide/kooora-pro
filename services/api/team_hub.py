@@ -57,6 +57,19 @@ _REF_TOKEN_ALIASES = {'man': 'manchester', 'utd': 'united', 'u': 'united'}
 # ever appears. 'madrid' stays deliberately unmapped: Real Madrid
 # and Atlético Madrid share the token, so it is ambiguous like
 # 'paris' (asserted in test_team_hub_identity.ShortFormHubTests).
+# Cycle 177 adds eight more world-famous nicknames beyond England,
+# same live verification (nickname 404, legal form 200 with a real
+# squad, '<legal>-fc' probe 200): 'merengues' (Real Madrid 24),
+# 'rossoneri' (AC Milan 24), 'giallorossi' (AS Roma 21),
+# 'partenopei' (Napoli 19), 'bianconeri' (Juventus 23), 'bvb'
+# (Borussia Dortmund 25), 'blaugrana' (Barcelona 23), 'viola'
+# (Fiorentina 22). Deliberately NOT here: 'nerazzurri' — its
+# expanded tokens {'inter'} match TWO team_keys live ('inter' and
+# 'inter miami'), so the subset guard refuses it (the '<legal>-fc'
+# probe 'inter-fc' 404s live for the same reason while 'inter'
+# itself 200s via the exact-name match). It lives in
+# _EXACT_TEAM_ALIASES instead, targeting the single canonical key
+# 'inter' that Inter Miami can never match ('inter miami').
 _NICKNAME_ALIASES = {
     'wolves': 'wolverhampton wanderers',
     'spurs': 'tottenham hotspur',
@@ -87,6 +100,15 @@ _NICKNAME_ALIASES = {
     'barca': 'barcelona',
     'juve': 'juventus',
     'atleti': 'atletico madrid',
+    # Cycle 177: eight more world-famous nicknames beyond England.
+    'merengues': 'real madrid',
+    'rossoneri': 'milan',
+    'giallorossi': 'roma',
+    'partenopei': 'napoli',
+    'bianconeri': 'juventus',
+    'bvb': 'borussia dortmund',
+    'blaugrana': 'barcelona',
+    'viola': 'fiorentina',
 }
 
 # Exact short-form aliases, mapped to the club's canonical team_key
@@ -105,7 +127,16 @@ _NICKNAME_ALIASES = {
 # share the key, so the first row is the club (same rule as the
 # multi-row Leverkusen case). A ref whose club is absent from the
 # store falls through to the subset/initialism rules, then None.
-_EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic'}
+_EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic',
+                        # Cycle 177: 'nerazzurri' (Inter) cannot live in
+                        # _NICKNAME_ALIASES — its expanded tokens
+                        # {'inter'} match two team_keys live ('inter'
+                        # and 'inter miami'), so the subset guard
+                        # refuses it. The exact table maps the verbatim
+                        # ref key to the single canonical key 'inter',
+                        # which Inter Miami can never match (it keys
+                        # 'inter miami').
+                        'nerazzurri': 'inter'}
 
 
 def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
