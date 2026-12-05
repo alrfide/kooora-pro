@@ -35,9 +35,9 @@ import server
 from services.api.team_hub import build_team_hub
 
 
-def _match(mid, home, away, hs, as_, kickoff, status='FT'):
+def _match(mid, home, away, hs, as_, kickoff, status='FT', minute=90):
     return {'id': mid, 'home': home, 'away': away, 'home_score': hs,
-            'away_score': as_, 'status': status, 'minute': 90,
+            'away_score': as_, 'status': status, 'minute': minute,
             'kickoff': kickoff, 'league': 'Serie A', 'country': 'Italy',
             'source': 'espn', 'demo': False, 'events': []}
 
@@ -104,6 +104,40 @@ class HubRegressionTests(unittest.TestCase):
                  [r['id'] for r in hub['fixtures']]
         self.assertIn('m-ars-1', listed)
         self.assertIn('m-ars-2', [r['id'] for r in hub['results']])
+
+    def test_stale_not_started_fixture_is_not_listed_as_upcoming(self):
+        # Live 2026-12-05 (audit cycle 211): every Serie A / La Liga
+        # hub listed its 2024-25 final-day match (2025-05-23/24/25,
+        # status NS, no scores) as the first "upcoming" fixture. A
+        # not-started record whose kickoff passed long ago is a stale
+        # import, not a fixture; a genuine upcoming fixture and a live
+        # match (kickoff legitimately in the past) must still list.
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc).timestamp()
+        with self.store.connect() as c:
+            # Stale: final day of 2024-25, never resulted.
+            server.save_match(c, _match('m-ars-stale', 'Arsenal', 'Chelsea',
+                                        None, None, '2025-05-25T15:00:00Z',
+                                        status='NS', minute=None), 'espn')
+            # Genuine upcoming fixture.
+            server.save_match(c, _match('m-ars-next', 'Arsenal', 'Chelsea',
+                                        None, None, '2026-12-12T15:00:00Z',
+                                        status='NS', minute=None), 'espn')
+            # Live right now: kickoff in the past, still a fixture.
+            server.save_match(c, _match('m-ars-live', 'Arsenal', 'Chelsea',
+                                        1, 0, '2026-12-05T11:00:00Z',
+                                        status='1H', minute=45), 'espn')
+            # Finished control.
+            server.save_match(c, _match('m-ars-done', 'Arsenal', 'Chelsea',
+                                        2, 0, '2026-11-28T15:00:00Z'), 'espn')
+        hub = build_team_hub(self.store.connect, self.canonical_path,
+                             'team:arsenal', now=now)
+        self.assertIsNotNone(hub)
+        fixture_ids = [r['id'] for r in hub['fixtures']]
+        self.assertNotIn('m-ars-stale', fixture_ids)
+        self.assertIn('m-ars-next', fixture_ids)
+        self.assertIn('m-ars-live', fixture_ids)
+        self.assertIn('m-ars-done', [r['id'] for r in hub['results']])
 
 
 if __name__ == '__main__':

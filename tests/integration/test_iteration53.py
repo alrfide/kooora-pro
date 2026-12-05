@@ -217,8 +217,17 @@ class TeamHubTests(unittest.TestCase):
                                 entity_id='team:arsenal')
 
     def test_hub_aggregates_one_club(self):
+        from datetime import datetime, timezone
         from services.api.team_hub import build_team_hub
-        hub = build_team_hub(self.store.connect, self.canonical_path, 'team:arsenal')
+        # Pin "now" before the fixture's kickoff: the stored dates are
+        # fixed (2026-11-20 / 2026-12-01), so with the wall clock the
+        # Dec-1 fixture eventually ages past the stale-fixture grace
+        # and stops being "upcoming" (audit cycle 211). The test pins
+        # 2026-11-25, when the Nov-20 match is a result and the Dec-1
+        # match is still genuinely upcoming.
+        now = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc).timestamp()
+        hub = build_team_hub(self.store.connect, self.canonical_path,
+                             'team:arsenal', now=now)
         self.assertIsNotNone(hub)
         self.assertEqual(hub['team']['name'], 'Arsenal')
         self.assertEqual(hub['team']['metadata']['venue'], 'Emirates Stadium')

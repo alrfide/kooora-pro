@@ -12,12 +12,37 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from services.api.providers.identity import team_key
 
 FINISHED = {'FT', 'AET', 'PEN'}
 GOAL_TYPES = {'goal', 'penalty_goal'}
+
+# A not-started record whose kickoff is older than this is not an
+# upcoming fixture: it is a stale import (live 2026-12-05, audit
+# cycle 211: every Serie A / La Liga hub listed its 2024-25
+# final-day match — 2025-05-23/24/25, status NS, no scores — as the
+# first "upcoming" fixture). 48h of grace covers late kickoffs,
+# provider lag and matches postponed yesterday that are still NS.
+STALE_FIXTURE_GRACE_SECONDS = 48 * 3600
+
+
+def _kickoff_epoch(value):
+    """Epoch seconds for an ISO kickoff string, or None if unparseable."""
+    if not value:
+        return None
+    try:
+        text = str(value).strip()
+        if text.endswith('Z'):
+            text = text[:-1] + '+00:00'
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except ValueError:
+        return None
 
 # Famous club-name abbreviations, expanded ONLY in the short-form
 # resolver's ref tokens (audit cycle 145) — never in team_key itself,
@@ -456,6 +481,7 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
     stats = {'played': 0, 'won': 0, 'drawn': 0, 'lost': 0,
              'goals_for': 0, 'goals_against': 0, 'points': 0}
     form: list[str] = []
+    now_epoch = now if now is not None else time.time()
     for row in rows:
         try:
             payload = json.loads(row.pop('payload') or '{}')
@@ -485,6 +511,16 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
             else:
                 stats['lost'] += 1; form.append('L')
         else:
+            # Only a not-started record can be a stale import: a
+            # finished record with a missing score stays listed with
+            # the fixtures (2026-11-29 one-sided-score contract), and
+            # a live or postponed record's past kickoff is legitimate.
+            # An unparseable kickoff fails open.
+            kickoff_epoch = _kickoff_epoch(row.get('kickoff'))
+            if (row['status'] == 'NS'
+                    and kickoff_epoch is not None
+                    and kickoff_epoch < now_epoch - STALE_FIXTURE_GRACE_SECONDS):
+                continue
             fixtures.append(row)
     results.sort(key=lambda r: r.get('kickoff') or '', reverse=True)
     stats['form'] = form[-5:][::-1]
