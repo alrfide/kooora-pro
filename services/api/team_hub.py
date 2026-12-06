@@ -225,7 +225,7 @@ _EXACT_TEAM_ALIASES = {'athletic bilbao': 'athletic',
                         'inter': 'inter'}
 
 
-def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
+def _club_variants(connect: Callable, team: dict, *, conn=None) -> tuple[list[str], set[str]]:
     """Every stored identity of one club: (team ids, canonical keys).
 
     Club identity is NOT a single display name in this platform: the
@@ -245,8 +245,13 @@ def _club_variants(connect: Callable, team: dict) -> tuple[list[str], set[str]]:
     """
     keys = {team_key(team.get('name'))}
     ids = [team['id']]
-    with connect() as c:
-        rows = c.execute('SELECT id, name FROM teams').fetchall()
+    if conn is not None:
+        # Audit cycle 248: build_team_hub passes its one shared
+        # primary connection instead of opening a fresh one here.
+        rows = conn.execute('SELECT id, name FROM teams').fetchall()
+    else:
+        with connect() as c:
+            rows = c.execute('SELECT id, name FROM teams').fetchall()
     for row in rows:
         row = dict(row)
         if row['id'] == team['id']:
@@ -264,95 +269,108 @@ def _slug(name: str) -> str:
     return str(name or '').strip().lower().replace(' ', '-')
 
 
-def find_team(connect: Callable, team_ref: str):
-    """Resolve a hub reference: stored team id, slug or display name."""
+def find_team(connect: Callable, team_ref: str, *, conn=None):
+    """Resolve a hub reference: stored team id, slug or display name.
+
+    ``conn`` (audit cycle 248): an already-open primary connection
+    (build_team_hub shares one across the whole hub build); when it
+    is None one is opened here, as before.
+    """
     ref = str(team_ref or '').strip()
     if not ref:
         return None
+    if conn is not None:
+        return _find_team_in(conn, ref)
+    with connect() as c:
+        return _find_team_in(c, ref)
+
+
+def _find_team_in(c, ref: str):
+    """The resolution queries, against an already-open connection."""
     candidates = [ref]
     if not ref.startswith('team:'):
         candidates.append('team:' + _slug(ref))
     candidates.append('team:' + _slug(ref.removeprefix('team:')))
-    with connect() as c:
-        for candidate in dict.fromkeys(candidates):
-            row = c.execute('SELECT id, name, country, logo FROM teams WHERE id=?',
-                            (candidate,)).fetchone()
-            if row:
-                return dict(row)
-        row = c.execute('SELECT id, name, country, logo FROM teams WHERE LOWER(name)=LOWER(?)',
-                        (ref,)).fetchone()
+    for candidate in dict.fromkeys(candidates):
+        row = c.execute('SELECT id, name, country, logo FROM teams WHERE id=?',
+                        (candidate,)).fetchone()
         if row:
             return dict(row)
-        # Short-form resolution (audit cycle 103, verified live
-        # 2026-12-03): the ref's canonical tokens may be a strict
-        # subset of one stored club's tokens — 'roma' for 'AS Roma'
-        # (prefix), 'ajax' for 'Ajax Amsterdam' (city suffix),
-        # 'dortmund' for 'Borussia Dortmund' (sponsor-style prefix).
-        # team_key equality alone misses these because the extra
-        # tokens are not generic. Resolve ONLY when the matching rows
-        # share ONE canonical team_key — they are then variant
-        # spellings of a single club ('Bayer Leverkusen' +
-        # 'Bayer 04 Leverkusen' both key 'bayer leverkusen', verified
-        # live: the first fix 404'd 'leverkusen' because the
-        # two-row match looked ambiguous). A bare 'city'/'real'/
-        # 'united' shared by clubs with DIFFERENT keys stays
-        # unresolved instead of guessing the wrong club.
-        #
-        # Abbreviation expansion (audit cycle 145, verified live
-        # 2026-12-04): 'man-city' and 'man-utd' (and 'man-u') 404'd
-        # on both surfaces although the clubs' data is healthy
-        # ('manchester-city' squad 22, 'manchester-united' squad
-        # 23) — neither 'man' nor 'utd' is a token of the stored
-        # names, so the subset rule missed them. The famous
-        # abbreviations expand here, in the REF tokens only — never
-        # in team_key itself, so match/player de-dup identity is
-        # untouched. The one-team_key guard still refuses bare
-        # 'man' (both Manchester clubs), 'utd'/'u' (every United).
-        # Nickname expansion (audit cycle 168, verified live
-        # 2026-12-04): a famous nickname ('wolves', 'spurs',
-        # 'gunners', ...) expands to the club's canonical tokens
-        # before the subset rule runs — the guard below still
-        # refuses when the expanded tokens match two clubs.
-        ref_key = team_key(ref.removeprefix('team:'))
-        rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
-        # Exact-alias resolution (audit cycle 175): the ref key matches
-        # _EXACT_TEAM_ALIASES verbatim, so resolve to a stored row
-        # whose team_key is the mapped target. Authoritative (cycle
-        # 184): when the mapped club is absent the ref is unresolved
-        # (None) — falling through to the subset rule could only
-        # resolve it to a DIFFERENT club sharing a token.
-        exact_target = _EXACT_TEAM_ALIASES.get(ref_key)
-        if exact_target is not None:
-            exact_rows = [dict(r) for r in rows
-                          if team_key(r['name']) == exact_target]
-            if exact_rows:
-                return exact_rows[0]
-            return None
-        nickname = _NICKNAME_ALIASES.get(ref_key)
-        if nickname is not None:
-            ref_tokens = set(nickname.split())
-        else:
-            ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
-                          for t in ref_key.split()}
-        if ref_tokens:
-            matches = [dict(r) for r in rows
-                       if ref_tokens <= set(team_key(r['name']).split())]
-            if len({team_key(m['name']) for m in matches}) == 1:
-                return matches[0]
-        # Initialism resolution (cycle 103): 'psg' for
-        # 'Paris Saint-Germain' — the ref is the initials of one
-        # club's canonical tokens. Resolve ONLY when exactly one
-        # stored club's initials match, so a bare 'fc'/'ac' shared
-        # by many clubs never guesses.
-        if ' ' not in ref_key and len(ref_key) >= 2:
-            initialed = [dict(r) for r in rows
-                         if ''.join(t[:1] for t in team_key(r['name']).split()) == ref_key]
-            if len(initialed) == 1:
-                return initialed[0]
+    row = c.execute('SELECT id, name, country, logo FROM teams WHERE LOWER(name)=LOWER(?)',
+                    (ref,)).fetchone()
+    if row:
+        return dict(row)
+    # Short-form resolution (audit cycle 103, verified live
+    # 2026-12-03): the ref's canonical tokens may be a strict
+    # subset of one stored club's tokens — 'roma' for 'AS Roma'
+    # (prefix), 'ajax' for 'Ajax Amsterdam' (city suffix),
+    # 'dortmund' for 'Borussia Dortmund' (sponsor-style prefix).
+    # team_key equality alone misses these because the extra
+    # tokens are not generic. Resolve ONLY when the matching rows
+    # share ONE canonical team_key — they are then variant
+    # spellings of a single club ('Bayer Leverkusen' +
+    # 'Bayer 04 Leverkusen' both key 'bayer leverkusen', verified
+    # live: the first fix 404'd 'leverkusen' because the
+    # two-row match looked ambiguous). A bare 'city'/'real'/
+    # 'united' shared by clubs with DIFFERENT keys stays
+    # unresolved instead of guessing the wrong club.
+    #
+    # Abbreviation expansion (audit cycle 145, verified live
+    # 2026-12-04): 'man-city' and 'man-utd' (and 'man-u') 404'd
+    # on both surfaces although the clubs' data is healthy
+    # ('manchester-city' squad 22, 'manchester-united' squad
+    # 23) — neither 'man' nor 'utd' is a token of the stored
+    # names, so the subset rule missed them. The famous
+    # abbreviations expand here, in the REF tokens only — never
+    # in team_key itself, so match/player de-dup identity is
+    # untouched. The one-team_key guard still refuses bare
+    # 'man' (both Manchester clubs), 'utd'/'u' (every United).
+    # Nickname expansion (audit cycle 168, verified live
+    # 2026-12-04): a famous nickname ('wolves', 'spurs',
+    # 'gunners', ...) expands to the club's canonical tokens
+    # before the subset rule runs — the guard below still
+    # refuses when the expanded tokens match two clubs.
+    ref_key = team_key(ref.removeprefix('team:'))
+    rows = c.execute('SELECT id, name, country, logo FROM teams').fetchall()
+    # Exact-alias resolution (audit cycle 175): the ref key matches
+    # _EXACT_TEAM_ALIASES verbatim, so resolve to a stored row
+    # whose team_key is the mapped target. Authoritative (cycle
+    # 184): when the mapped club is absent the ref is unresolved
+    # (None) — falling through to the subset rule could only
+    # resolve it to a DIFFERENT club sharing a token.
+    exact_target = _EXACT_TEAM_ALIASES.get(ref_key)
+    if exact_target is not None:
+        exact_rows = [dict(r) for r in rows
+                      if team_key(r['name']) == exact_target]
+        if exact_rows:
+            return exact_rows[0]
         return None
+    nickname = _NICKNAME_ALIASES.get(ref_key)
+    if nickname is not None:
+        ref_tokens = set(nickname.split())
+    else:
+        ref_tokens = {_REF_TOKEN_ALIASES.get(t, t)
+                      for t in ref_key.split()}
+    if ref_tokens:
+        matches = [dict(r) for r in rows
+                   if ref_tokens <= set(team_key(r['name']).split())]
+        if len({team_key(m['name']) for m in matches}) == 1:
+            return matches[0]
+    # Initialism resolution (cycle 103): 'psg' for
+    # 'Paris Saint-Germain' — the ref is the initials of one
+    # club's canonical tokens. Resolve ONLY when exactly one
+    # stored club's initials match, so a bare 'fc'/'ac' shared
+    # by many clubs never guesses.
+    if ' ' not in ref_key and len(ref_key) >= 2:
+        initialed = [dict(r) for r in rows
+                     if ''.join(t[:1] for t in team_key(r['name']).split()) == ref_key]
+        if len(initialed) == 1:
+            return initialed[0]
+    return None
 
 
-def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dict) -> list[dict]:
+def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dict,
+                        *, lineup_rows=None) -> list[dict]:
     """Players with stored appearances for this club (ESPN lineups).
 
     Lineup records carry the team spelling their source used, so the
@@ -360,11 +378,21 @@ def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dic
     whose appearances are split across two spellings of the club
     (e.g. 'Inter' in Serie A lineups, 'Internazionale' in UEFA ones)
     is merged into one slot with summed appearances.
+
+    ``lineup_rows`` (audit cycle 248): pre-read lineup rows from the
+    team_hub_snapshot (identical to what source_records returns), so
+    build_team_hub reuses its one canonical connection instead of
+    opening a second one here.
     """
     try:
-        from services.api.persistence import CanonicalStore
         from services.api.seo_pages import build_player_index
-        index = build_player_index(CanonicalStore(canonical_db), matches_by_id)
+        if lineup_rows is not None:
+            index = build_player_index(None, matches_by_id,
+                                       lineup_rows=lineup_rows)
+        else:
+            from services.api.persistence import CanonicalStore
+            index = build_player_index(CanonicalStore(canonical_db),
+                                       matches_by_id)
     except Exception:
         return []
     merged: dict[str, dict] = {}
@@ -391,23 +419,30 @@ def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dic
     return squad
 
 
-def _canonical_players(canonical_db, variant_keys: set[str]) -> list[dict]:
-    """Squad/bio records stored in the canonical store (TheSportsDB)."""
+def _canonical_players(canonical_db, variant_keys: set[str], *, players=None) -> list[dict]:
+    """Squad/bio records stored in the canonical store (TheSportsDB).
+
+    ``players`` (audit cycle 248): pre-read player rows from the
+    team_hub_snapshot (identical to list_all_entities('player')),
+    so build_team_hub reuses its one canonical connection instead
+    of opening another one here.
+    """
     try:
-        from services.api.persistence import CanonicalStore
-        store = CanonicalStore(canonical_db)
-        # One unpaged read, not the old 100-row paging loop (audit
-        # cycle 245): on Supabase every search_entities page is a
-        # fresh pooler connection (~3s each), so paging 3,095 players
-        # cost ~31 connections and ~104s per hub. list_all_entities
-        # returns the same rows in one connection; the club filter
-        # below is unchanged, so the 2026-11-29 lesson still holds —
-        # a club whose players sort past the first 100 rows is found.
-        items = store.list_all_entities('player')
+        if players is None:
+            from services.api.persistence import CanonicalStore
+            store = CanonicalStore(canonical_db)
+            # One unpaged read, not the old 100-row paging loop (audit
+            # cycle 245): on Supabase every search_entities page is a
+            # fresh pooler connection (~3s each), so paging 3,095 players
+            # cost ~31 connections and ~104s per hub. list_all_entities
+            # returns the same rows in one connection; the club filter
+            # below is unchanged, so the 2026-11-29 lesson still holds —
+            # a club whose players sort past the first 100 rows is found.
+            players = store.list_all_entities('player')
     except Exception:
         return []
     out = []
-    for item in items:
+    for item in players:
         attrs = item.get('attributes') or {}
         if not _key_matches(attrs.get('team'), variant_keys):
             continue
@@ -420,12 +455,22 @@ def _canonical_players(canonical_db, variant_keys: set[str]) -> list[dict]:
     return out
 
 
-def _team_metadata(canonical_db, team_id: str) -> dict | None:
-    try:
-        from services.api.persistence import CanonicalStore
-        entity = CanonicalStore(canonical_db).get_entity('team', team_id)
-    except Exception:
-        return None
+def _team_metadata(canonical_db, team_id: str, *, teams=None) -> dict | None:
+    """Team metadata (badge/venue) from the canonical store.
+
+    ``teams`` (audit cycle 248): pre-read team rows from the
+    team_hub_snapshot (get_entity shape, sources included), so
+    build_team_hub reuses its one canonical connection instead of
+    opening one per variant tried here.
+    """
+    if teams is not None:
+        entity = next((t for t in teams if t.get('id') == team_id), None)
+    else:
+        try:
+            from services.api.persistence import CanonicalStore
+            entity = CanonicalStore(canonical_db).get_entity('team', team_id)
+        except Exception:
+            return None
     if not entity:
         return None
     attrs = entity.get('attributes') or {}
@@ -440,14 +485,21 @@ def _team_metadata(canonical_db, team_id: str) -> dict | None:
 
 def build_team_hub(connect: Callable, canonical_db, team_ref: str,
                    *, now: float | None = None) -> dict | None:
-    team = find_team(connect, team_ref)
-    if team is None:
-        return None
-    team_id, team_name = team['id'], team['name']
-    variant_ids, variant_keys = _club_variants(connect, team)
-    variant_id_set = set(variant_ids)
-    placeholders = ','.join('?' for _ in variant_ids)
+    # Audit cycle 248: the whole hub build shares ONE primary
+    # connection (resolve + variants + matches + events) and ONE
+    # canonical connection (team_hub_snapshot: lineups + roster +
+    # metadata). Before, each step opened its own fresh connection
+    # -- ~6 pooler opens at ~3s each, 20.6s per Arsenal hub live.
+    # Same queries, same rows, same filters -- only the connection
+    # count changes.
     with connect() as c:
+        team = find_team(connect, team_ref, conn=c)
+        if team is None:
+            return None
+        team_id, team_name = team['id'], team['name']
+        variant_ids, variant_keys = _club_variants(connect, team, conn=c)
+        variant_id_set = set(variant_ids)
+        placeholders = ','.join('?' for _ in variant_ids)
         rows = [dict(r) for r in c.execute(
             f'''SELECT m.id, m.kickoff, m.status, m.minute, m.home_score,
                       m.away_score, m.source, m.payload, m.home_id, m.away_id,
@@ -468,6 +520,9 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
             r = dict(r)
             if _key_matches(r.get('team'), variant_keys):
                 event_rows.append(r)
+    from services.api.persistence import CanonicalStore
+    snap_players, snap_teams, snap_lineups = \
+        CanonicalStore(canonical_db).team_hub_snapshot()
     matches_by_id: dict[str, dict] = {}
     fixtures, results = [], []
     stats = {'played': 0, 'won': 0, 'drawn': 0, 'lost': 0,
@@ -524,16 +579,18 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
                    sorted(scorers.items(), key=lambda kv: (-kv[1], kv[0]))[:10]]
     # Squad: lineup-derived players first (they carry real appearances);
     # canonical-store roster records fill in players without appearances.
-    squad = _squad_from_lineups(canonical_db, variant_keys, matches_by_id)
+    squad = _squad_from_lineups(canonical_db, variant_keys, matches_by_id,
+                                lineup_rows=snap_lineups)
     known = {re.sub(r'\s+', ' ', str(s.get('name') or '').strip().casefold()) for s in squad}
-    for extra in _canonical_players(canonical_db, variant_keys):
+    for extra in _canonical_players(canonical_db, variant_keys,
+                                    players=snap_players):
         key = re.sub(r'\s+', ' ', str(extra.get('name') or '').strip().casefold())
         if key and key not in known:
             squad.append(extra)
             known.add(key)
     metadata = None
     for variant_id in variant_ids:
-        metadata = _team_metadata(canonical_db, variant_id)
+        metadata = _team_metadata(canonical_db, variant_id, teams=snap_teams)
         if metadata:
             break
     profile = {'id': team_id, 'name': team_name, 'country': team['country'],

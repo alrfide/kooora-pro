@@ -189,8 +189,16 @@ def load_matches(conn) -> list[dict]:
 
 
 def build_player_index(store, matches_by_id: dict,
-                       extra_events: list[dict] | None = None) -> dict:
+                       extra_events: list[dict] | None = None,
+                       lineup_rows: list[dict] | None = None) -> dict:
     """One pass over persisted lineups -> {player_id: identity + counts}.
+
+    ``lineup_rows`` (audit cycle 248): pre-read lineup rows (the
+    team_hub_snapshot shape, identical to what source_records
+    returns) so build_team_hub can reuse its single-connection
+    snapshot instead of opening a second connection here. When it is
+    None the store is read as before; ``store`` itself is only
+    touched on that path.
 
     Identity (position/number) follows the most recent stored appearance,
     mirroring ``player_data.build_player_profile``.
@@ -208,7 +216,9 @@ def build_player_index(store, matches_by_id: dict,
     events and ``lastmod`` follows the event's match kickoff.
     """
     index: dict[str, dict] = {}
-    for row in store.source_records('espn', 'lineup'):
+    rows = lineup_rows if lineup_rows is not None \
+        else store.source_records('espn', 'lineup')
+    for row in rows:
         payload = row['payload']
         if not isinstance(payload, dict):
             continue

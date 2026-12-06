@@ -666,3 +666,53 @@ class CanonicalStore:
                 [dict(row) for row in statistics],
                 _parsed_source_rows(lineups),
                 _parsed_source_rows(events))
+
+    def team_hub_snapshot(self) -> tuple[list[dict], list[dict], list[dict]]:
+        """One-connection read of everything build_team_hub needs.
+
+        Audit cycle 248: build_team_hub opened a fresh connection for
+        every canonical read -- source_records('espn','lineup') for the
+        lineup squad, list_all_entities('player') for the roster, and
+        get_entity('team', ...) per variant for metadata -- on top of
+        three primary-store opens, so one Arsenal hub paid ~6 fresh
+        psycopg connections to the Supabase pooler (~3s of TCP+TLS+
+        SCRAM each) and answered in ~21s (measured 20.6s live,
+        2026-12-06). Same rows, same order, same limits as the three
+        separate reads -- only the connection count changes. The team
+        rows carry the same 'sources' provenance get_entity returns
+        (grouped from source_record in the same connection).
+        """
+        with self._connect() as db:
+            players = db.execute(
+                "SELECT id,entity_type,display_name,attributes_json,updated_at "
+                "FROM canonical_entity WHERE entity_type=? ORDER BY display_name",
+                ("player",)).fetchall()
+            teams = db.execute(
+                "SELECT id,entity_type,display_name,attributes_json,updated_at "
+                "FROM canonical_entity WHERE entity_type=? ORDER BY display_name",
+                ("team",)).fetchall()
+            team_ids = [row["id"] for row in teams]
+            sources = []
+            if team_ids:
+                marks = ",".join("?" for _ in team_ids)
+                sources = db.execute(
+                    "SELECT source,external_id,last_seen_at,canonical_entity_id "
+                    "FROM source_record WHERE canonical_entity_id IN (" + marks + ") "
+                    "AND entity_type=? ORDER BY source,external_id",
+                    (*team_ids, "team")).fetchall()
+            lineups = db.execute(
+                "SELECT external_id,payload_json,last_seen_at FROM source_record "
+                "WHERE source=? AND entity_type=? ORDER BY last_seen_at LIMIT ?",
+                ("espn", "lineup", 20000)).fetchall()
+        by_team: dict[str, list[dict]] = {}
+        for row in sources:
+            by_team.setdefault(row["canonical_entity_id"], []).append(
+                {"source": row["source"], "external_id": row["external_id"],
+                 "last_seen_at": row["last_seen_at"]})
+        return (
+            [{**dict(row), "attributes": _loads_object(row["attributes_json"]) or {}}
+             for row in players],
+            [{**dict(row), "attributes": _loads_object(row["attributes_json"]) or {},
+              "sources": by_team.get(row["id"], [])} for row in teams],
+            _parsed_source_rows(lineups),
+        )
