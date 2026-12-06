@@ -55,15 +55,48 @@ def _name_key(name) -> str:
     the exact casefolded spelling, while ESPN lineups drop diacritics
     and TheSportsDB keeps them. Two spellings of one person are one
     slot; appearances sum. This folds ONLY the merge key — the kept
-    display name is untouched — and it is hub-squad-local: it never
-    merges two different people (contamination such as Guimarães in
-    Arsenal stays visible, and stays out of scope here because no
-    second source can tell it apart safely).
+    display name is untouched — and it is hub-squad-local. (Audit
+    cycle 261 withdraws the old contamination example that stood
+    here: Guimarães, Tzolis and Konsa are genuine Arsenal 2026-27
+    signings, Bernardo Silva a genuine Real Madrid one, and
+    Dortmund's Nwaneri, Veerman, Fábio Silva and Konstantelias
+    genuine Dortmund ones — summer-2026 transfers the audit had not
+    checked, not contamination. There was no contamination to
+    filter; the real duplicate class is short-vs-full names, handled
+    by _short_form_duplicate.)
     """
     text = re.sub(r'\s+', ' ', str(name or '').strip()).casefold()
     folded = unicodedata.normalize('NFKD', text)
     return ''.join(ch for ch in folded
                    if not unicodedata.combining(ch))
+
+
+def _short_form_duplicate(a: dict, b: dict) -> bool:
+    """True when two squad entries are the same person under a short
+    vs full name (audit cycle 261, live 2026-12-06): Dortmund's hub
+    listed 'Enzo De Pina Duarte Dos Santos' (ESPN lineups, #44, 0
+    appearances) and 'Enzo dos Santos' (TheSportsDB, DOB 2009-01-28,
+    Luxembourg) as two slots; both are one player — the full legal
+    name vs its short form ('better known as Enzo dos Santos').
+    Rule: same first and last folded token, and the shorter token
+    set is a subset of the longer one. Guard: if both carry a date
+    of birth and they differ, never merge — two different people
+    can share a first/last name, and a shared DOB is the
+    discriminator a short form cannot fake.
+    """
+    ta = _name_key(a.get('name')).split()
+    tb = _name_key(b.get('name')).split()
+    if len(ta) < 2 or len(tb) < 2 or len(ta) == len(tb):
+        return False
+    short, long_ = (ta, tb) if len(ta) < len(tb) else (tb, ta)
+    if short[0] != long_[0] or short[-1] != long_[-1]:
+        return False
+    if not set(short) <= set(long_):
+        return False
+    da, db = a.get('date_of_birth'), b.get('date_of_birth')
+    if da and db and str(da)[:10] != str(db)[:10]:
+        return False
+    return True
 
 # Famous club-name abbreviations, expanded ONLY in the short-form
 # resolver's ref tokens (audit cycle 145) — never in team_key itself,
@@ -428,6 +461,11 @@ def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dic
             continue
         existing = merged.get(name_key)
         if existing is None:
+            # Short-form duplicate (cycle 261): ESPN may spell the
+            # player in full in one fixture and short in another.
+            existing = next((s for s in merged.values()
+                             if _short_form_duplicate(slot, s)), None)
+        if existing is None:
             merged[name_key] = slot
             continue
         existing['appearances'] = (existing.get('appearances') or 0) + (slot.get('appearances') or 0)
@@ -606,9 +644,22 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
     for extra in _canonical_players(canonical_db, variant_keys,
                                     players=snap_players):
         key = _name_key(extra.get('name'))
-        if key and key not in known:
-            squad.append(extra)
-            known.add(key)
+        if not key or key in known:
+            continue
+        # Short-form duplicate (cycle 261): the canonical roster may
+        # carry the short form of a player the lineups carry in full
+        # ('Enzo dos Santos' vs 'Enzo De Pina Duarte Dos Santos').
+        # One slot: enrich the kept entry with the roster's bio
+        # fields, don't add a second player.
+        dup = next((s for s in squad
+                    if _short_form_duplicate(extra, s)), None)
+        if dup is not None:
+            for field in ('date_of_birth', 'nationality', 'photo'):
+                if not dup.get(field) and extra.get(field):
+                    dup[field] = extra[field]
+            continue
+        squad.append(extra)
+        known.add(key)
     metadata = None
     for variant_id in variant_ids:
         metadata = _team_metadata(canonical_db, variant_id, teams=snap_teams)

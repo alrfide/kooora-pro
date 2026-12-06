@@ -215,6 +215,93 @@ class HubRegressionTests(unittest.TestCase):
         self.assertEqual(squad[0]['appearances'], 2)
         self.assertIn(squad[0]['name'], ('Hiroki Ito', 'Hiroki Itō'))
 
+    def test_short_form_full_name_variants_merge_into_one_squad_slot(self):
+        # Live 2026-12-06 (audit cycle 261): Dortmund's hub listed
+        # the same player twice — 'Enzo De Pina Duarte Dos Santos'
+        # (ESPN lineups, #44, 0 appearances) and 'Enzo dos Santos'
+        # (TheSportsDB, DOB 2009-01-28, Luxembourg). One player: the
+        # full legal name vs its short form. The hub must show one
+        # slot, enriched with the roster's bio fields; a genuinely
+        # different player is untouched.
+        with self.store.connect() as c:
+            server.save_match(c, _match('m-bvb-1', 'Borussia Dortmund',
+                                        'Bayern Munich', 2, 1,
+                                        '2026-11-22T17:30:00Z'), 'espn')
+        self.canonical.record_source(
+            'espn', 'lineup', 'm-bvb-1:borussia-dortmund',
+            {'team': 'Borussia Dortmund', 'fixture_id': 'm-bvb-1',
+             'players': [{'name': 'Enzo De Pina Duarte Dos Santos',
+                          'starter': False, 'position': 'SUB',
+                          'number': '44'}]})
+        self.canonical.ensure_entity(
+            'player', 'Enzo dos Santos',
+            {'team': 'Borussia Dortmund', 'position': 'Midfielder',
+             'nationality': 'Luxembourg',
+             'date_of_birth': '2009-01-28', 'source': 'thesportsdb'},
+            entity_id='player:thesportsdb:34438982')
+        self.canonical.ensure_entity(
+            'player', 'Jobe Bellingham',
+            {'team': 'Borussia Dortmund', 'position': 'Midfielder',
+             'source': 'thesportsdb'},
+            entity_id='player:thesportsdb:34438983')
+        hub = build_team_hub(self.store.connect, self.canonical_path,
+                             'team:borussia-dortmund')
+        self.assertIsNotNone(hub)
+        names = [p['name'] for p in hub['squad']]
+        self.assertEqual(len(names), 2)
+        enzo = next(p for p in hub['squad'] if 'Enzo' in p['name'])
+        self.assertEqual(enzo['name'], 'Enzo De Pina Duarte Dos Santos')
+        self.assertEqual(enzo.get('number'), '44')
+        self.assertEqual(enzo.get('date_of_birth'), '2009-01-28')
+        self.assertEqual(enzo.get('nationality'), 'Luxembourg')
+        self.assertIn('Jobe Bellingham', names)
+
+    def test_lineup_short_form_variants_merge_with_summed_appearances(self):
+        # Same short-vs-full rule, lineup side: ESPN spells the
+        # player in full in one fixture and short in another; one
+        # slot with both appearances, not two players.
+        from services.api.team_hub import _squad_from_lineups
+        rows = [
+            {'payload': {'team': 'Borussia Dortmund', 'fixture_id': 'm-bvb-1',
+                         'players': [{'name': 'Enzo De Pina Duarte Dos Santos',
+                                      'starter': True, 'position': 'Midfielder'}]}},
+            {'payload': {'team': 'Borussia Dortmund', 'fixture_id': 'm-bvb-2',
+                         'players': [{'name': 'Enzo dos Santos',
+                                      'starter': True, 'position': 'Midfielder'}]}},
+        ]
+        matches = {'m-bvb-1': {'kickoff': '2026-11-22T17:30:00Z'},
+                   'm-bvb-2': {'kickoff': '2026-11-29T17:30:00Z'}}
+        squad = _squad_from_lineups(self.canonical_path,
+                                    {'borussia dortmund'}, matches,
+                                    lineup_rows=rows)
+        self.assertEqual(len(squad), 1)
+        self.assertEqual(squad[0]['appearances'], 2)
+        self.assertIn(squad[0]['name'], ('Enzo De Pina Duarte Dos Santos',
+                                         'Enzo dos Santos'))
+
+    def test_short_form_duplicate_guard_refuses_different_birth_dates(self):
+        # The DOB guard: two entries with the same short/full names
+        # but different birth dates are two people, never merged.
+        from services.api.team_hub import _short_form_duplicate
+        full = {'name': 'Enzo De Pina Duarte Dos Santos',
+                'date_of_birth': '2009-01-28'}
+        short = {'name': 'Enzo dos Santos',
+                 'date_of_birth': '2009-01-28'}
+        self.assertTrue(_short_form_duplicate(full, short))
+        self.assertTrue(_short_form_duplicate(short, full))
+        other_dob = dict(short, date_of_birth='1990-05-05')
+        self.assertFalse(_short_form_duplicate(full, other_dob))
+        other_last = {'name': 'Enzo Fernández',
+                      'date_of_birth': '2009-01-28'}
+        self.assertFalse(_short_form_duplicate(full, other_last))
+        other_first = {'name': 'Diego dos Santos',
+                       'date_of_birth': '2009-01-28'}
+        self.assertFalse(_short_form_duplicate(full, other_first))
+        # Same-length names are a different class (transliteration);
+        # the subset rule does not touch them.
+        same_len = {'name': 'Enzo Duarte Santos'}
+        self.assertFalse(_short_form_duplicate(short, same_len))
+
     def test_stale_not_started_fixture_is_not_listed_as_upcoming(self):
         # Live 2026-12-05 (audit cycle 211): every Serie A / La Liga
         # hub listed its 2024-25 final-day match (2025-05-23/24/25,
