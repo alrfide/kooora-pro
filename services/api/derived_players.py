@@ -48,8 +48,16 @@ def _group(position):
     return _GROUP_MAP.get(_ratings_group(position), "unknown")
 
 
-def derived_player_profiles(store, source="espn", extra_events=None):
+def derived_player_profiles(store, source="espn", extra_events=None,
+                            lineup_rows=None, event_rows=None):
     """Build scouting-shaped profiles from stored lineup/event records.
+
+    ``lineup_rows`` / ``event_rows`` (audit cycle 247): pre-read rows
+    in the shape CanonicalStore.source_records returns (row fields
+    plus a parsed 'payload'); when given, the store is not re-read --
+    ScoutingEngine.profiles() passes the rows from its single
+    scouting_snapshot() connection instead of opening two more.
+    Callers that omit them keep the old behaviour exactly.
 
     ``store`` is a CanonicalStore holding persisted summary records
     (``source``/``lineup`` and ``source``/``event``), the same records
@@ -87,7 +95,9 @@ def derived_player_profiles(store, source="espn", extra_events=None):
             order[key] = len(order)
         return players[key]
 
-    for row in store.source_records(source, "lineup"):
+    if lineup_rows is None:
+        lineup_rows = store.source_records(source, "lineup")
+    for row in lineup_rows:
         payload = row["payload"]
         if not isinstance(payload, dict):
             continue
@@ -113,7 +123,9 @@ def derived_player_profiles(store, source="espn", extra_events=None):
                 profile["_fixtures"].add(fixture_id)
 
     _seen_events = set()
-    for row in store.source_records(source, "event"):
+    if event_rows is None:
+        event_rows = store.source_records(source, "event")
+    for row in event_rows:
         payload = row["payload"]
         if not isinstance(payload, dict):
             continue

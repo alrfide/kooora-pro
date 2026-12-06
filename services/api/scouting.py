@@ -137,7 +137,14 @@ class ScoutingEngine:
         records_by_player = {}
         # Read through the configured persistence adapter; identities remain explicit.
         import json
-        player_rows, statistic_rows = self.store.scouting_catalogue()
+        # Audit cycle 247: one snapshot connection replaces three fresh
+        # ones (catalogue + lineup + event reads); each fresh psycopg
+        # connection to the Supabase pooler costs ~3s, and the cold
+        # /api/scouting/players call measured 12.4-14.4s over five
+        # cycles. Same rows as the separate reads -- see
+        # CanonicalStore.scouting_snapshot.
+        player_rows, statistic_rows, lineup_rows, event_rows = \
+            self.store.scouting_snapshot()
         for row in statistic_rows:
             source, external_id, raw = row["source"], row["external_id"], row["payload_json"]
             payload = json.loads(raw)
@@ -169,7 +176,8 @@ class ScoutingEngine:
             # minutes/per-90 stay None; see services.api.derived_players).
             # One linked statistic keeps the canonical path.
             from services.api.derived_players import derived_player_profiles
-            derived = derived_player_profiles(self.store)
+            derived = derived_player_profiles(
+                self.store, lineup_rows=lineup_rows, event_rows=event_rows)
             if derived:
                 return derived
         return profiles

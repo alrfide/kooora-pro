@@ -166,6 +166,23 @@ def _loads_object(raw):
     return value if isinstance(value, dict) else None
 
 
+def _parsed_source_rows(rows):
+    """Attach the parsed payload to source_record rows, skipping bad rows.
+
+    Same shape as CanonicalStore.source_records returns (row fields plus
+    a 'payload' dict); unreadable rows are dropped, never fatal -- the
+    cycle-21 rule. Used by scouting_snapshot so the snapshot matches
+    the separate reads exactly.
+    """
+    out = []
+    for row in rows:
+        payload = _loads_object(row["payload_json"])
+        if payload is None:
+            continue
+        out.append({**dict(row), "payload": payload})
+    return out
+
+
 class CanonicalStore:
     _postgres_init_lock = __import__("threading").RLock()
     _postgres_initialized: set[str] = set()
@@ -607,3 +624,26 @@ class CanonicalStore:
             players=db.execute("SELECT id,display_name,attributes_json FROM canonical_entity WHERE entity_type='player' ORDER BY display_name LIMIT 10000").fetchall()
             records=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics'").fetchall()
         return ([dict(row) for row in players], [dict(row) for row in records])
+
+    def scouting_snapshot(self) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+        """One-connection read of everything ScoutingEngine.profiles() needs.
+
+        Audit cycle 247: profiles() opened three fresh connections
+        (scouting_catalogue + lineup + event source_records); each
+        fresh psycopg connection to the Supabase pooler costs ~3s of
+        TCP+TLS+SCRAM, so a cold /api/scouting/players call paid ~9s
+        of connection setup alone (measured 12.4-14.4s cold, five
+        cycles). Same rows, same order, same limits as the three
+        separate reads -- only the connection count changes.
+        """
+        with self._connect() as db:
+            players=db.execute("SELECT id,display_name,attributes_json FROM canonical_entity WHERE entity_type='player' ORDER BY display_name LIMIT 10000").fetchall()
+            statistics=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics'").fetchall()
+            lineups=db.execute("SELECT external_id,payload_json,last_seen_at FROM source_record WHERE source=? AND entity_type=? ORDER BY last_seen_at LIMIT ?",
+                ("espn","lineup",20000)).fetchall()
+            events=db.execute("SELECT external_id,payload_json,last_seen_at FROM source_record WHERE source=? AND entity_type=? ORDER BY last_seen_at LIMIT ?",
+                ("espn","event",20000)).fetchall()
+        return ([dict(row) for row in players],
+                [dict(row) for row in statistics],
+                _parsed_source_rows(lineups),
+                _parsed_source_rows(events))
