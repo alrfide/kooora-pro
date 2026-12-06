@@ -163,6 +163,58 @@ class HubRegressionTests(unittest.TestCase):
         self.assertIn('m-ars-1', listed)
         self.assertIn('m-ars-2', [r['id'] for r in hub['results']])
 
+    def test_diacritic_spelling_variants_merge_into_one_squad_slot(self):
+        # Live 2026-12-06 (audit cycle 250): Bayern's hub listed the
+        # same player twice — 'Aleksandar Pavlovic' and 'Aleksandar
+        # Pavlović', 'Hiroki Ito' and 'Hiroki Itō' — because the squad
+        # merge keyed on the exact casefolded spelling, while ESPN
+        # lineups drop diacritics and TheSportsDB keeps them. Two
+        # spellings of one person are one slot; a genuinely different
+        # player is untouched.
+        with self.store.connect() as c:
+            server.save_match(c, _match('m-bay-1', 'Bayern Munich',
+                                        'Borussia Dortmund', 2, 1,
+                                        '2026-11-22T17:30:00Z'), 'espn')
+        for j, name in enumerate(('Aleksandar Pavlovic',
+                                  'Aleksandar Pavlović', 'Harry Kane')):
+            self.canonical.ensure_entity(
+                'player', name,
+                {'team': 'Bayern Munich', 'position': 'Midfielder',
+                 'source': 'thesportsdb'},
+                entity_id=f'player:thesportsdb:99{j}')
+        hub = build_team_hub(self.store.connect, self.canonical_path,
+                             'team:bayern-munich')
+        self.assertIsNotNone(hub)
+        from services.api.team_hub import _name_key
+        names = [p['name'] for p in hub['squad']]
+        self.assertEqual(len(names), 2)
+        self.assertEqual(
+            sum(1 for n in names
+                if _name_key(n) == 'aleksandar pavlovic'), 1)
+        self.assertIn('Harry Kane', names)
+
+    def test_lineup_spelling_variants_merge_with_summed_appearances(self):
+        # Same fold, lineup side: ESPN spells the player without the
+        # macron in one fixture and with it in another; the hub must
+        # show one slot with both appearances, not two players.
+        from services.api.team_hub import _squad_from_lineups
+        rows = [
+            {'payload': {'team': 'Bayern Munich', 'fixture_id': 'm-bay-1',
+                         'players': [{'name': 'Hiroki Ito', 'starter': True,
+                                      'position': 'Defender'}]}},
+            {'payload': {'team': 'Bayern Munich', 'fixture_id': 'm-bay-2',
+                         'players': [{'name': 'Hiroki Itō', 'starter': True,
+                                      'position': 'Defender'}]}},
+        ]
+        matches = {'m-bay-1': {'kickoff': '2026-11-22T17:30:00Z'},
+                   'm-bay-2': {'kickoff': '2026-11-29T17:30:00Z'}}
+        squad = _squad_from_lineups(self.canonical_path,
+                                    {'bayern munich'}, matches,
+                                    lineup_rows=rows)
+        self.assertEqual(len(squad), 1)
+        self.assertEqual(squad[0]['appearances'], 2)
+        self.assertIn(squad[0]['name'], ('Hiroki Ito', 'Hiroki Itō'))
+
     def test_stale_not_started_fixture_is_not_listed_as_upcoming(self):
         # Live 2026-12-05 (audit cycle 211): every Serie A / La Liga
         # hub listed its 2024-25 final-day match (2025-05-23/24/25,

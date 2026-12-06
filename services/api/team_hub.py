@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -43,6 +44,26 @@ def _kickoff_epoch(value):
         return parsed.timestamp()
     except ValueError:
         return None
+
+
+def _name_key(name) -> str:
+    """Identity key for a player name: case- and diacritic-folded.
+
+    Audit cycle 251 (live 2026-12-06): Bayern's hub listed the same
+    player twice — 'Aleksandar Pavlovic' and 'Aleksandar Pavlović',
+    'Hiroki Ito' and 'Hiroki Itō' — because the squad merge keyed on
+    the exact casefolded spelling, while ESPN lineups drop diacritics
+    and TheSportsDB keeps them. Two spellings of one person are one
+    slot; appearances sum. This folds ONLY the merge key — the kept
+    display name is untouched — and it is hub-squad-local: it never
+    merges two different people (contamination such as Guimarães in
+    Arsenal stays visible, and stays out of scope here because no
+    second source can tell it apart safely).
+    """
+    text = re.sub(r'\s+', ' ', str(name or '').strip()).casefold()
+    folded = unicodedata.normalize('NFKD', text)
+    return ''.join(ch for ch in folded
+                   if not unicodedata.combining(ch))
 
 # Famous club-name abbreviations, expanded ONLY in the short-form
 # resolver's ref tokens (audit cycle 145) — never in team_key itself,
@@ -402,7 +423,7 @@ def _squad_from_lineups(canonical_db, variant_keys: set[str], matches_by_id: dic
         slot = dict(slot)
         slot['source'] = 'espn-lineups'
         slot.pop('lastmod', None)
-        name_key = re.sub(r'\s+', ' ', str(slot.get('name') or '').strip().casefold())
+        name_key = _name_key(slot.get('name'))
         if not name_key:
             continue
         existing = merged.get(name_key)
@@ -581,10 +602,10 @@ def build_team_hub(connect: Callable, canonical_db, team_ref: str,
     # canonical-store roster records fill in players without appearances.
     squad = _squad_from_lineups(canonical_db, variant_keys, matches_by_id,
                                 lineup_rows=snap_lineups)
-    known = {re.sub(r'\s+', ' ', str(s.get('name') or '').strip().casefold()) for s in squad}
+    known = {_name_key(s.get('name')) for s in squad}
     for extra in _canonical_players(canonical_db, variant_keys,
                                     players=snap_players):
-        key = re.sub(r'\s+', ' ', str(extra.get('name') or '').strip().casefold())
+        key = _name_key(extra.get('name'))
         if key and key not in known:
             squad.append(extra)
             known.add(key)
