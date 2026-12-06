@@ -44,8 +44,9 @@ def main():
     server.init_db()
     per_file = []
     failures = 0
-    all_records = []
+    totals = {'fetched': 0, 'inserted': 0, 'merged': 0, 'unchanged': 0}
     for season in seasons:
+        season_records = []
         for code in codes:
             try:
                 records = football_json.fetch_matches(season, code)
@@ -56,17 +57,26 @@ def main():
                 continue
             per_file.append({'season': season, 'league': code, 'status': 'fetched',
                              'fetched': len(records)})
-            all_records.extend(records)
-    # ONE upsert for the whole import (gap fix, Phases 2+3 verification):
-    # upsert_records reloads and JSON-parses every stored payload to
-    # build its dedup index, so calling it per file made the import
-    # O(files x store) — on the free instance that CPU saturation
-    # starved the server's health check until Render restarted the
-    # instance and wiped the store, and the history never landed.
-    outcome = upsert_records(server.connect, server.save_match,
-                             all_records, 'football-json')
-    totals = {'fetched': outcome['fetched'], 'inserted': outcome['inserted'],
-              'merged': outcome['merged'], 'unchanged': outcome['unchanged']}
+            season_records.extend(records)
+        # ONE upsert PER SEASON (revised 2026-12-06). upsert_records
+        # opens a single transaction for its whole batch, so the old
+        # single call for all four seasons held ~5,800 matches in one
+        # transaction against the Supabase Nano store: nothing became
+        # visible until the final commit (an hour-plus in), the site's
+        # boot DDL queued behind its locks (deploy dep-dcabvmbrjlhs739f3hr0
+        # update_failed), and any late failure would roll the entire
+        # import back. Per-season calls keep the dedup contract — the
+        # index is rebuilt from the store on every call — while each
+        # season commits independently: progress lands as it completes
+        # and a failure keeps the seasons already imported. The older
+        # per-FILE split stays rejected: it made the import
+        # O(files x store), and that CPU saturation starved the free
+        # instance's health check until Render restarted it and wiped
+        # the store (Phases 2+3 gap fix).
+        outcome = upsert_records(server.connect, server.save_match,
+                                 season_records, 'football-json')
+        for key in totals:
+            totals[key] += outcome[key]
     report = {'source': 'football-json', 'status': 'succeeded' if not failures else 'partial',
               'seasons': seasons, 'leagues': codes, 'files': per_file,
               'failures': failures, 'database': str(args.database), **totals}
