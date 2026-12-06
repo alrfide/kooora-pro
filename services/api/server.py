@@ -1960,7 +1960,24 @@ class Handler(SimpleHTTPRequestHandler):
    if kind=='team':
     with connect() as c:
      matches=[dict(r) for r in c.execute("SELECT l.name AS league,ht.id AS home_id,ht.name AS home,at.id AS away_id,at.name AS away,m.status,m.home_score,m.away_score FROM matches m JOIN teams ht ON ht.id=m.home_id JOIN teams at ON at.id=m.away_id LEFT JOIN leagues l ON l.id=m.league_id WHERE (?='' OR l.name=? OR l.id=?)"+_date_sql,(league,league,league)+_date_params)]
-    try:result=rank_teams(matches,metric)
+    # Audit cycle 245: resolve stored team names to canonical ids
+    # before ranking, so spelling variants merge (rank_teams docstring).
+    # One unpaged catalogue read (list_all_entities); best-effort —
+    # any canonical-store failure keeps the old raw-id ranking. The
+    # endpoint result is APP_CACHE-cached per params, so this runs on
+    # cache miss only.
+    _resolve=None
+    try:
+     from services.api.providers.identity import team_key as _tk
+     _by_key={}
+     for _t in CanonicalStore(CANONICAL_DB).list_all_entities('team'):
+      _names=[_t.get('display_name')]+list((_t.get('attributes') or {}).get('aliases') or [])
+      for _n in _names:
+       if _n:_by_key.setdefault(_tk(_n),(_t['id'],_t.get('display_name') or _n))
+     _resolve=lambda _name:_by_key.get(_tk(_name))
+    except Exception:
+     _resolve=None
+    try:result=rank_teams(matches,metric,resolve=_resolve)
     except ValueError as exc:return self.send_json({'error':str(exc)},400)
    elif kind=='player':
     try:limit=min(100,max(1,int(q.get('limit',['50'])[0])))

@@ -5,6 +5,7 @@ from datetime import date
 from services.api.persistence import CanonicalStore
 from services.api.providers import espn as espn_provider
 from services.api.providers.identity import team_key
+from services.api.textutil import fold_accents
 
 
 def _stored_league_id(value):
@@ -127,20 +128,35 @@ class GlobalDataHub:
             pass
 
     def _all_entities(self, entity_type, query=''):
-        """Page the whole catalogue (search_entities clamps each page
-        to 100 rows); used when a filter must apply to every row, not
-        one alphabetical window — the same pattern team_hub uses for
-        squads (cycle 29 regression: a single 100-row window hid most
-        clubs' players)."""
-        items, offset = [], 0
-        while True:
-            page, total = self.store.search_entities(
-                entity_type, query, limit=100, offset=offset)
-            items.extend(page)
-            offset += len(page)
-            if not page or offset >= total:
-                break
-        return items
+        """One unpaged read of the whole catalogue, with the query
+        filter search_entities applies, in Python.
+
+        Audit cycle 245 (2026-12-06): this paged the catalogue
+        through search_entities (100 rows/page) — 31 fresh Supabase
+        pooler connections for the player catalogue, so one
+        /api/hub/players?team_id=... call took >90s and timed out
+        (live: HTTP 000 at a 90s curl timeout; the smoke recorded
+        total 0 / total None for Bayern and Bournemouth). The
+        team_hub squad read had the same disease this cycle and was
+        fixed the same way (list_all_entities, one connection).
+        list_all_entities returns the same rows in the same order;
+        the query filter is the same substring match search_entities
+        uses (case-insensitive, with the accent-insensitive fallback
+        when nothing matches exactly — 'Mbappe' finds 'Mbappé')."""
+        items = self.store.list_all_entities(entity_type)
+        needle = (query or '').strip()
+        if not needle:
+            return items
+        lowered = needle.casefold()
+        matched = [it for it in items
+                   if lowered in (it.get('display_name') or '').casefold()]
+        if matched:
+            return matched
+        folded = fold_accents(needle)
+        if folded:
+            return [it for it in items
+                    if folded in fold_accents(it.get('display_name') or '')]
+        return []
 
     def search(self, entity_type, query='', limit=50, offset=0, team_id=None, league_id=None):
         if entity_type not in {'league','team','player'}:
@@ -193,6 +209,31 @@ class GlobalDataHub:
                         'entity_type': entity_type,
                         'filters': {'team_id': team_id,
                                     'league_id': league_id}}
+        if entity_type == 'player' and team_id and not league_id:
+            # Cycle 245: resolve the team FIRST. When it resolves, the
+            # answer comes from one unpaged catalogue read, so the
+            # paged search below (whose page this branch discards) is
+            # skipped entirely — it was a wasted pooler connection per
+            # call on top of the 31-page loop _all_entities used to
+            # run. An unresolvable team falls through to the old
+            # transfer-only path below, unchanged.
+            team_keys = self._team_keys(team_id)
+            if team_keys is not None:
+                matching = self.store.search_transfer_player_ids(
+                    team_id, _stored_league_id(league_id))
+                items = self._all_entities(entity_type, query)
+                items = [it for it in items
+                         if team_key((it.get('attributes') or {})
+                                     .get('team')) in team_keys
+                         or it['id'] in matching]
+                total = len(items)
+                limit = max(1, min(int(limit), 100))
+                offset = max(0, int(offset))
+                return {'items': items[offset:offset + limit],
+                        'total': total, 'limit': limit, 'offset': offset,
+                        'entity_type': entity_type,
+                        'filters': {'team_id': team_id,
+                                    'league_id': league_id}}
         items,total=self.store.search_entities(entity_type,query,limit,offset)
         if entity_type == 'player' and (team_id or league_id):
             matching=self.store.search_transfer_player_ids(
@@ -207,22 +248,9 @@ class GlobalDataHub:
             # branch above intersects instead, and an unresolvable
             # league keeps the old transfer-only behaviour (the
             # cycle-118 "unknown league is honestly empty" rule).
-            team_keys = (self._team_keys(team_id)
-                         if team_id and not league_id else None)
-            if team_keys is not None:
-                items = self._all_entities(entity_type, query)
-                items = [it for it in items
-                         if team_key((it.get('attributes') or {})
-                                     .get('team')) in team_keys
-                         or it['id'] in matching]
-                total = len(items)
-                limit = max(1, min(int(limit), 100))
-                offset = max(0, int(offset))
-                return {'items': items[offset:offset + limit],
-                        'total': total, 'limit': limit, 'offset': offset,
-                        'entity_type': entity_type,
-                        'filters': {'team_id': team_id,
-                                    'league_id': league_id}}
+            # (Cycle 245: the resolvable-team case is handled above
+            # without the wasted paged read; this path now only
+            # serves unresolvable teams, i.e. transfer-only.)
             items=[item for item in items if item['id'] in matching]
             total=len(items)
         return {'items':items,'total':total,'limit':max(1,min(int(limit),100)),

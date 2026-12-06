@@ -62,8 +62,22 @@ def _valid_score(match):
             isinstance(away, int) and not isinstance(away, bool) and away >= 0)
 
 
-def rank_teams(matches, metric="points"):
-    """Rank teams using valid final scores only; ties use GD, goals for, then name."""
+def rank_teams(matches, metric="points", resolve=None):
+    """Rank teams using valid final scores only; ties use GD, goals for, then name.
+
+    ``resolve`` (audit cycle 245) is an optional callable taking a
+    stored team name and returning ``(canonical_id, display_name)``
+    or None. The primary store's teams table holds one row per
+    spelling variant ('Bayern Munich' from history, 'FC Bayern
+    München' from the ESPN window), so aggregating by the raw stored
+    id split one club into two ranked rows with split stats — live
+    ger.1 season=all showed 33 rows for ~23 clubs (Bayern 137 + 11
+    played, Hoffenheim and Gladbach twice, 'Mainz' apart from
+    '1. FSV Mainz 05'). With a resolver the rows merge under the
+    canonical id and display name; without one (tests, and any
+    caller that cannot reach the canonical store) the behaviour is
+    exactly the old one — an unresolvable name keeps its raw id.
+    """
     if metric not in {"points", "goals", "attack", "defense"}:
         raise ValueError("metric must be points, goals, attack or defense")
     table = {}
@@ -77,8 +91,11 @@ def rank_teams(matches, metric="points"):
         for side, opponent in (("home", "away"), ("away", "home")):
             tid = str(match[f"{side}_id"])
             name = str(match.get(side) or tid)
+            resolved = resolve(name) if resolve is not None else None
+            key = resolved[0] if resolved else tid
+            display = resolved[1] if resolved else name
             gf, ga = match[f"{side}_score"], match[f"{opponent}_score"]
-            row = table.setdefault(tid, {"team_id": tid, "team": name, "played": 0,
+            row = table.setdefault(key, {"team_id": key, "team": display, "played": 0,
                 "won": 0, "drawn": 0, "lost": 0, "goals_for": 0, "goals_against": 0,
                 "goal_difference": 0, "points": 0, "clean_sheets": 0, "scoring_matches": 0})
             row["played"] += 1
