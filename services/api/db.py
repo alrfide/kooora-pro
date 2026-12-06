@@ -327,6 +327,13 @@ class PrimaryStore:
                     "PostgreSQL primary backend requires psycopg; install "
                     "requirements-postgres.txt") from exc
             conn = psycopg.connect(self.dsn)
+            # Supabase's pooler caps sessions with a ~60s statement_timeout
+            # (observed 2026-12-06, Actions runs 47594539437/47594541410/
+            # 47594553058): init_db's schema DDL waits behind writer locks
+            # and was canceled mid-script in every sync. Our own sessions
+            # get room to finish; the setting is per-session and harmless
+            # on other hosts (Neon included).
+            conn.execute("SET statement_timeout = '600s'")
             db = _PgConnection(conn)
             try:
                 yield db

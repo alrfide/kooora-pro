@@ -213,6 +213,7 @@ class CanonicalStore:
             # Serialize concurrent app starts and record the canonical schema version.
             # psycopg's connection context commits the whole DDL batch atomically.
             with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+                conn.execute("SET statement_timeout = '600s'")
                 conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
                              ("kooora:canonical-schema",))
                 conn.execute("""CREATE TABLE IF NOT EXISTS kooora_schema_migrations (
@@ -243,6 +244,7 @@ class CanonicalStore:
             except ImportError as exc:
                 raise PersistenceError("PostgreSQL backend requires psycopg; install requirements-postgres.txt") from exc
             conn = psycopg.connect(self.dsn, row_factory=dict_row)
+            conn.execute("SET statement_timeout = '600s'")
             db = _PostgresCompat(conn)
             try:
                 yield db
