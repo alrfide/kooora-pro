@@ -413,6 +413,27 @@ class CanonicalStore:
             rows=db.execute('SELECT id,entity_type,display_name,attributes_json,updated_at FROM canonical_entity WHERE entity_type=? ORDER BY display_name LIMIT ?', (entity_type,limit)).fetchall()
             return [{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows]
 
+    def list_all_entities(self, entity_type: str) -> list[dict]:
+        """Return EVERY entity of a type in a single connection.
+
+        Audit cycle 245 (2026-12-06): the team hub paged the whole
+        player catalogue through ``search_entities`` (100 rows/page)
+        to work around its per-page clamp. On SQLite that was 31
+        cheap local opens; on Supabase every page is a fresh
+        psycopg connection to the Tokyo pooler from Frankfurt
+        (~3s of TCP+TLS+SCRAM each), so one Arsenal hub cost
+        ~104s — 31 pages plus a handful of other opens. One
+        unpaged SELECT in one connection returns the same rows;
+        callers filter in Python, exactly as the paging loop did.
+        No LIMIT: the catalogue is ~3k rows and the query is a
+        single indexed scan (``canonical_entity`` by entity_type).
+        """
+        if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
+            raise PersistenceError('unsupported entity type')
+        with self._connect() as db:
+            rows=db.execute('SELECT id,entity_type,display_name,attributes_json,updated_at FROM canonical_entity WHERE entity_type=? ORDER BY display_name', (entity_type,)).fetchall()
+            return [{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows]
+
     def get_entity(self, entity_type: str, entity_id: str) -> dict | None:
         """Return a canonical entity and non-sensitive source provenance."""
         if entity_type not in {'league','team','player'}:

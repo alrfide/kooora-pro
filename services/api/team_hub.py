@@ -396,22 +396,14 @@ def _canonical_players(canonical_db, variant_keys: set[str]) -> list[dict]:
     try:
         from services.api.persistence import CanonicalStore
         store = CanonicalStore(canonical_db)
-        # search_entities is a public catalogue search: it clamps each
-        # page to 100 rows ordered by display_name. Filtering that
-        # single alphabetical window by club made every club whose
-        # players sort past the first 100 stored players invisible
-        # (live 2026-11-29: with ~1,100 canonical entities the Inter
-        # hub returned an empty squad although its roster records were
-        # stored). Page through the whole player catalogue instead.
-        items: list[dict] = []
-        offset = 0
-        while True:
-            page, total = store.search_entities('player', '', limit=100,
-                                                offset=offset)
-            items.extend(page)
-            offset += len(page)
-            if not page or offset >= total:
-                break
+        # One unpaged read, not the old 100-row paging loop (audit
+        # cycle 245): on Supabase every search_entities page is a
+        # fresh pooler connection (~3s each), so paging 3,095 players
+        # cost ~31 connections and ~104s per hub. list_all_entities
+        # returns the same rows in one connection; the club filter
+        # below is unchanged, so the 2026-11-29 lesson still holds —
+        # a club whose players sort past the first 100 rows is found.
+        items = store.list_all_entities('player')
     except Exception:
         return []
     out = []

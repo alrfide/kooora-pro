@@ -22,6 +22,16 @@ Two defects, both reproduced locally against real PostgreSQL 16
    (live: Arsenal hub). A result now requires BOTH scores; a
    one-sided record is listed with the fixtures and contributes no
    W/D/L or goals.
+
+3. Hub ~104s on Supabase (audit cycle 245, 2026-12-06). The
+   defect-1 paging fix (31 ``search_entities`` pages for 3,095
+   players) was cheap on SQLite but ruinous on Supabase: every
+   page opens a fresh psycopg connection to the Tokyo pooler
+   (~3s of TCP+TLS+SCRAM each), so one hub cost ~104s — four
+   live hubs measured 103.9–105.0s, uniformly, regardless of
+   squad size. ``_canonical_players`` now reads the whole
+   catalogue with ``CanonicalStore.list_all_entities``: one
+   connection, one unpaged SELECT, same rows, same club filter.
 """
 import os, sys, unittest
 from pathlib import Path
@@ -82,6 +92,54 @@ class HubRegressionTests(unittest.TestCase):
         self.assertEqual(sorted(names), ['Lautaro Martinez', 'Marcus Thuram',
                                          'Yann Sommer'])
         self.assertIsNone(hub['squad_note'])
+
+    def test_canonical_players_open_one_connection_at_scale(self):
+        # Audit cycle 245 (2026-12-06): the defect-1 paging loop
+        # (one search_entities page per 100 players) cost ~31 fresh
+        # pooler connections and ~104s per hub on Supabase. The
+        # catalogue read must happen in ONE connection now — and the
+        # club filter must still find players sorting past the first
+        # 100 rows (the defect-1 lesson, kept).
+        from contextlib import contextmanager
+        from unittest import mock
+        from services.api.persistence import CanonicalStore
+        from services.api.team_hub import _canonical_players
+        for i in range(350):
+            self.canonical.ensure_entity(
+                'player', f'Aaa Filler {i:03d}',
+                {'team': 'Filler FC', 'position': 'Midfielder',
+                 'source': 'thesportsdb'},
+                entity_id=f'player:filler:{i:03d}')
+        for j, name in enumerate(('Lautaro Martinez', 'Marcus Thuram',
+                                  'Yann Sommer')):
+            self.canonical.ensure_entity(
+                'player', name,
+                {'team': 'Inter', 'position': 'Forward',
+                 'source': 'thesportsdb'},
+                entity_id=f'player:thesportsdb:88{j}')
+        orig_connect = CanonicalStore._connect
+        calls = []
+
+        @contextmanager
+        def counting_connect(self):
+            calls.append(1)
+            with orig_connect(self) as db:
+                yield db
+
+        with mock.patch.object(CanonicalStore, '_connect',
+                               counting_connect):
+            players = _canonical_players(self.canonical_path, {'inter'})
+        # 353 players would have needed 4 page connections under the
+        # old loop (5 counting the sqlite construction open below);
+        # the single unpaged read needs exactly 1 read connection.
+        # The second counted open is CanonicalStore.__init__ running
+        # the sqlite schema script — on postgres that init is a
+        # once-per-process guarded DDL pass, not a per-request open,
+        # so the live hub pays 1 connection for this read.
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sorted(p['name'] for p in players),
+                         ['Lautaro Martinez', 'Marcus Thuram',
+                          'Yann Sommer'])
 
     def test_one_sided_finished_score_does_not_crash(self):
         with self.store.connect() as c:
