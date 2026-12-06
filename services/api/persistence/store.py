@@ -299,20 +299,39 @@ class CanonicalStore:
 
     def ensure_entity(self, entity_type: str, display_name: str, attributes: dict | None=None, entity_id: str | None=None) -> str:
         """Create a stable source-scoped entity if absent; never cross-link sources."""
-        if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
-            raise PersistenceError('unsupported entity type')
-        if not entity_id or not display_name or not display_name.strip():
-            raise PersistenceError('entity_id and display_name are required')
-        now=int(time.time())
+        return self.ensure_entities([(entity_type, display_name, attributes, entity_id)])[0]
+
+    def ensure_entities(self, items) -> list[str]:
+        """Upsert several stable entities in ONE connection.
+
+        Audit cycle 247: _ensure_league_entities seeded the 21 leagues
+        by calling ensure_entity per league -- one fresh Supabase
+        pooler connection (~3s of TCP+TLS+SCRAM) each -- so
+        /api/hub/leagues?limit=100 answered in ~60s for 21 rows (the
+        live smoke's 60s curl timeout tripped on it). Same validation,
+        same type-conflict guard and same upsert per row as
+        ensure_entity; only the connection count changes. A type
+        conflict anywhere rolls the whole batch back (one transaction).
+        """
+        rows = [(t, n, a, i) for (t, n, a, i) in items]
+        for entity_type, display_name, attributes, entity_id in rows:
+            if entity_type not in {'league','team','player','fixture','event','lineup','statistics'}:
+                raise PersistenceError('unsupported entity type')
+            if not entity_id or not display_name or not display_name.strip():
+                raise PersistenceError('entity_id and display_name are required')
+        if not rows:
+            return []
+        now = int(time.time())
         with self._connect() as db:
-            row=db.execute('SELECT entity_type FROM canonical_entity WHERE id=?',(entity_id,)).fetchone()
-            if row and row['entity_type'] != entity_type:
-                raise PersistenceError('stable entity id already exists with another type')
-            db.execute("""INSERT INTO canonical_entity VALUES(?,?,?,?,?,?)
-              ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,
-              attributes_json=excluded.attributes_json,updated_at=excluded.updated_at""",
-              (entity_id,entity_type,display_name.strip(),self._json(attributes or {}),now,now))
-        return entity_id
+            for entity_type, display_name, attributes, entity_id in rows:
+                row = db.execute('SELECT entity_type FROM canonical_entity WHERE id=?', (entity_id,)).fetchone()
+                if row and row['entity_type'] != entity_type:
+                    raise PersistenceError('stable entity id already exists with another type')
+                db.execute("""INSERT INTO canonical_entity VALUES(?,?,?,?,?,?)
+                  ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,
+                  attributes_json=excluded.attributes_json,updated_at=excluded.updated_at""",
+                  (entity_id, entity_type, display_name.strip(), self._json(attributes or {}), now, now))
+        return [entity_id for (_, _, _, entity_id) in rows]
 
     @staticmethod
     def payload_hash(payload: dict) -> str:

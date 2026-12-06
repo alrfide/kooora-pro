@@ -118,12 +118,14 @@ class GlobalDataHub:
             with self._primary_connect() as c:
                 rows = [dict(r) for r in c.execute(
                     'SELECT id, name, country FROM leagues ORDER BY name')]
-            for row in rows:
-                self.store.ensure_entity(
-                    'league', row['name'],
-                    {'country': row.get('country') or '',
-                     'source': 'stored-catalogue'},
-                    entity_id=row['id'])
+            # Audit cycle 247: one batched upsert, not one connection
+            # per league -- 21 fresh pooler connections made
+            # /api/hub/leagues answer in ~60s for 21 rows.
+            self.store.ensure_entities([
+                ('league', row['name'],
+                 {'country': row.get('country') or '',
+                  'source': 'stored-catalogue'},
+                 row['id']) for row in rows])
         except Exception:
             pass
 
