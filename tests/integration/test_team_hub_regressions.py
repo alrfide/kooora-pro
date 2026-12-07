@@ -302,6 +302,76 @@ class HubRegressionTests(unittest.TestCase):
         same_len = {'name': 'Enzo Duarte Santos'}
         self.assertFalse(_short_form_duplicate(short, same_len))
 
+    def test_short_form_duplicate_mononym_merges_first_last_only(self):
+        # Live 2026-12-07 (audit cycle 290): a mononym is the same
+        # short-vs-full class as cycle 261, but the old rule refused
+        # it — 'Estêvão' (Chelsea #41) vs 'Estêvão Willian'
+        # (DOB 2007-04-24) and 'Fermín' (DOB 2003-05-11) vs
+        # 'Fermín López' (Barcelona #7) each showed as two slots.
+        from services.api.team_hub import _short_form_duplicate
+        estevao = {'name': 'Estêvão', 'number': '41',
+                   'date_of_birth': '2007-04-24'}
+        estevao_full = {'name': 'Estêvão Willian',
+                        'date_of_birth': '2007-04-24'}
+        self.assertTrue(_short_form_duplicate(estevao, estevao_full))
+        self.assertTrue(_short_form_duplicate(estevao_full, estevao))
+        fermin = {'name': 'Fermín', 'date_of_birth': '2003-05-11'}
+        fermin_full = {'name': 'Fermín López', 'number': '7'}
+        self.assertTrue(_short_form_duplicate(fermin, fermin_full))
+        self.assertTrue(_short_form_duplicate(fermin_full, fermin))
+        # Guards: different DOB, or both numbered differently, refuse.
+        other_dob = dict(estevao_full, date_of_birth='2000-01-01')
+        self.assertFalse(_short_form_duplicate(estevao, other_dob))
+        other_num = dict(estevao_full, number='10')
+        self.assertFalse(_short_form_duplicate(estevao, other_num))
+        # A mononym cannot swallow a longer legal name, nor match a
+        # different first token.
+        long_name = {'name': 'Enzo De Pina Duarte Dos Santos'}
+        self.assertFalse(_short_form_duplicate(
+            {'name': 'Enzo'}, long_name))
+        self.assertFalse(_short_form_duplicate(
+            estevao, {'name': 'Fermín López'}))
+
+    def test_mononym_full_name_variants_merge_into_one_squad_slot(self):
+        # Live 2026-12-07 (audit cycle 290), Chelsea: the lineups
+        # carry 'Estêvão' (#41, 1 appearance) and the roster carries
+        # 'Estêvão Willian' (DOB 2007-04-24, Brazil). One player:
+        # one slot, kept under the lineup name, enriched with the
+        # roster's bio fields; a genuinely different player is
+        # untouched.
+        with self.store.connect() as c:
+            server.save_match(c, _match('m-che-1', 'Chelsea',
+                                        'Liverpool', 2, 1,
+                                        '2026-11-22T17:30:00Z'), 'espn')
+        self.canonical.record_source(
+            'espn', 'lineup', 'm-che-1:chelsea',
+            {'team': 'Chelsea', 'fixture_id': 'm-che-1',
+             'players': [{'name': 'Estêvão',
+                          'starter': False, 'position': 'SUB',
+                          'number': '41'}]})
+        self.canonical.ensure_entity(
+            'player', 'Estêvão Willian',
+            {'team': 'Chelsea', 'position': 'Right Winger',
+             'nationality': 'Brazil',
+             'date_of_birth': '2007-04-24', 'source': 'thesportsdb'},
+            entity_id='player:thesportsdb:34232908')
+        self.canonical.ensure_entity(
+            'player', 'Cole Palmer',
+            {'team': 'Chelsea', 'position': 'Midfielder',
+             'source': 'thesportsdb'},
+            entity_id='player:thesportsdb:34232909')
+        hub = build_team_hub(self.store.connect, self.canonical_path,
+                             'team:chelsea')
+        self.assertIsNotNone(hub)
+        names = [p['name'] for p in hub['squad']]
+        self.assertEqual(len(names), 2)
+        estevao = next(p for p in hub['squad'] if 'Est' in p['name'])
+        self.assertEqual(estevao['name'], 'Estêvão')
+        self.assertEqual(estevao.get('number'), '41')
+        self.assertEqual(estevao.get('date_of_birth'), '2007-04-24')
+        self.assertEqual(estevao.get('nationality'), 'Brazil')
+        self.assertIn('Cole Palmer', names)
+
     def test_stale_not_started_fixture_is_not_listed_as_upcoming(self):
         # Live 2026-12-05 (audit cycle 211): every Serie A / La Liga
         # hub listed its 2024-25 final-day match (2025-05-23/24/25,

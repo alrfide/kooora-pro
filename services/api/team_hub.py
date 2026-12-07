@@ -83,16 +83,41 @@ def _short_form_duplicate(a: dict, b: dict) -> bool:
     of birth and they differ, never merge — two different people
     can share a first/last name, and a shared DOB is the
     discriminator a short form cannot fake.
+    Mononym branch (audit cycle 290, live 2026-12-07): a player
+    carried by ONE name only — 'Estêvão' (ESPN lineups, Chelsea
+    #41) vs 'Estêvão Willian' (TheSportsDB, DOB 2007-04-24,
+    Brazil), and 'Fermín' (TheSportsDB, DOB 2003-05-11, Spain)
+    vs 'Fermín López' (ESPN lineups, Barcelona #7) — is the same
+    person too, but the cycle-261 rule refused it: a one-token
+    name failed the ``len < 2`` guard, so both clubs showed the
+    player twice (Chelsea 24, Barcelona 25). A mononym merges
+    only against an exactly two-token name whose first token it
+    matches — it cannot swallow a longer legal name — and only
+    when the shirt numbers do not contradict each other (both
+    numbered, different numbers: two people). The DOB guard
+    below still applies. Residual risk, accepted: a mononym and
+    a different 'Firstname Lastname' player in the SAME squad
+    with no usable DOB/number on either side would merge
+    wrongly; the 14-club live scan in cycle 290 found no such
+    pair, and the two hits it did find are both one player.
     """
     ta = _name_key(a.get('name')).split()
     tb = _name_key(b.get('name')).split()
-    if len(ta) < 2 or len(tb) < 2 or len(ta) == len(tb):
+    if not ta or not tb or len(ta) == len(tb):
         return False
     short, long_ = (ta, tb) if len(ta) < len(tb) else (tb, ta)
-    if short[0] != long_[0] or short[-1] != long_[-1]:
-        return False
-    if not set(short) <= set(long_):
-        return False
+    if len(short) == 1:
+        if len(long_) != 2 or short[0] != long_[0]:
+            return False
+        na, nb = a.get('number'), b.get('number')
+        if (na is not None and nb is not None
+                and str(na) != str(nb)):
+            return False
+    else:
+        if short[0] != long_[0] or short[-1] != long_[-1]:
+            return False
+        if not set(short) <= set(long_):
+            return False
     da, db = a.get('date_of_birth'), b.get('date_of_birth')
     if da and db and str(da)[:10] != str(db)[:10]:
         return False
