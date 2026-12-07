@@ -202,18 +202,57 @@ ESPN_DAYS_BACK=env_config.integer('ESPN_DAYS_BACK',3,minimum=0); ESPN_DAYS_FORWA
 # still fetches synchronously on the request path.
 REFRESHING={'espn':False,'api-football':False}
 REFRESH_GUARD=threading.Lock()
+# Audit cycle 274 (2026-12-07): the live list is demand-driven only — at
+# low-traffic hours no request arrives to trigger the stale-while-
+# revalidate refresh, so /api/matches?status=live froze at 62' while the
+# match centre (fresh per request) showed 90'. A daemon loop re-checks
+# the ESPN cache on a fixed cadence and spawns the same refresh the
+# request path uses; the REFRESHING guard still allows at most one
+# refresh at a time. A refresh flagged for >10 min is presumed hung
+# (a network call without a timeout, or a stalled save) and the guard
+# is released so the next tick can retry — the hung thread, if it ever
+# returns, only overwrites the cache with a fresh snapshot (idempotent
+# upserts), so the reset is safe.
+REFRESH_STARTED={'espn':0.0,'api-football':0.0}
+REFRESH_STUCK_SECONDS=600
+LIVE_REFRESH_INTERVAL=env_config.integer('LIVE_REFRESH_INTERVAL',300,minimum=60)
+LIVE_REFRESH_LOOP={'started':False}
 def _spawn_refresh(kind,work):
  with REFRESH_GUARD:
-  if REFRESHING[kind]:return False
-  REFRESHING[kind]=True
+  if REFRESHING[kind]:
+   if time.time()-REFRESH_STARTED[kind]>REFRESH_STUCK_SECONDS:
+    print(f'{kind} background refresh stuck for >{REFRESH_STUCK_SECONDS}s; releasing guard to retry')
+    REFRESHING[kind]=False
+   else:return False
+  REFRESHING[kind]=True;REFRESH_STARTED[kind]=time.time()
  def runner():
   try:work()
   except Exception as e:
    (ESPN_CACHE if kind=='espn' else PROVIDER_CACHE)['error']=str(e)
    print(f'{kind} background refresh error:',e)
   finally:
-   with REFRESH_GUARD:REFRESHING[kind]=False
+   with REFRESH_GUARD:REFRESHING[kind]=False;REFRESH_STARTED[kind]=0.0
  threading.Thread(target=runner,daemon=True,name=f'kooora-{kind}-refresh').start()
+ return True
+def _maybe_refresh_live():
+ """One tick of the periodic live refresher (also unit-testable).
+
+ Spawns the ESPN refresh when the cache is empty (cold boot) or older
+ than LIVE_REFRESH_INTERVAL; otherwise a no-op. Only in live ESPN
+ mode; demo/stored mode has nothing to refresh from.
+ """
+ if not espn_enabled():return False
+ if ESPN_CACHE['items'] is not None and time.time()-ESPN_CACHE['at']<LIVE_REFRESH_INTERVAL:return False
+ return _spawn_refresh('espn',_refresh_espn_cache)
+def _live_refresh_loop():
+ while True:
+  try:_maybe_refresh_live()
+  except Exception as e:print('live refresh loop error:',e)
+  time.sleep(60)
+def _start_live_refresh_loop():
+ if LIVE_REFRESH_LOOP['started']:return False
+ LIVE_REFRESH_LOOP['started']=True
+ threading.Thread(target=_live_refresh_loop,daemon=True,name='kooora-live-refresh').start()
  return True
 # Audit cycle 123: the SEO context (below) gets the same stale-while-
 # revalidate treatment as the provider caches — a stale context is
@@ -3086,4 +3125,4 @@ data: '+payload+'\
   except (BrokenPipeError,ConnectionResetError):pass
  def log_message(self,fmt,*args):print('%s - %s'%(self.address_string(),fmt%args))
 if __name__=='__main__':
- init_db();s=ThreadingHTTPServer(('0.0.0.0',PORT),Handler);s.daemon_threads=True;print(f'KOOORA PRO listening on :{PORT}');s.serve_forever()
+ init_db();_start_live_refresh_loop();s=ThreadingHTTPServer(('0.0.0.0',PORT),Handler);s.daemon_threads=True;print(f'KOOORA PRO listening on :{PORT}');s.serve_forever()
