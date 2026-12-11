@@ -84,6 +84,27 @@ class StorePrefilterTests(unittest.TestCase):
             self.assertEqual(bulk[pid], engine.report(pid)["overall"])
 
 
+    def test_scouting_profiles_cached_until_write(self):
+        from services.api.scouting import ScoutingEngine
+        self.store.create_entity("player", "Cached One", {}, entity_id="player:cached-one")
+        engine = ScoutingEngine(self.db)
+        calls = []
+        original = engine.store.scouting_snapshot
+
+        def counting():
+            calls.append(1)
+            return original()
+
+        engine.store.scouting_snapshot = counting
+        engine.profiles()
+        engine.profiles()
+        self.assertEqual(len(calls), 1)
+        # A catalogue write moves the fingerprint: next call re-reads.
+        self.store.create_entity("player", "Cached Two", {}, entity_id="player:cached-two")
+        engine.profiles()
+        self.assertEqual(len(calls), 2)
+
+
 class EndpointCacheTests(unittest.TestCase):
     """Hub and talent endpoints must not rebuild per request."""
 

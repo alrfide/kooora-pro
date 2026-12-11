@@ -610,6 +610,23 @@ class CanonicalStore:
                 (source, *types)).fetchone()
         return (int(row["n"]), int(row["latest"]))
 
+    def catalogue_fingerprint(self) -> tuple[int, int, int, int]:
+        """Cheap change detector for catalogue-wide derived views.
+
+        (entity count, max entity updated_at, source-record count,
+        max last_seen_at) in one aggregate query -- a few dozen
+        bytes across the wire, versus the megabytes a full snapshot
+        costs. Any catalogue or source-record write moves it."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT (SELECT COUNT(*) FROM canonical_entity) AS entities,"
+                " (SELECT COALESCE(MAX(updated_at),0) FROM canonical_entity) AS entity_latest,"
+                " (SELECT COUNT(*) FROM source_record) AS records,"
+                " (SELECT COALESCE(MAX(last_seen_at),0) FROM source_record) AS record_latest"
+            ).fetchone()
+        return (int(row["entities"]), int(row["entity_latest"]),
+                int(row["records"]), int(row["record_latest"]))
+
     def source_records(self, source: str, entity_type: str, limit: int = 20000) -> list[dict]:
         """Return parsed payloads of one source + entity type (Phase 2:
         player-data aggregation reads espn event/lineup records)."""

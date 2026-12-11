@@ -5,8 +5,22 @@ scores use supplied statistics only; this module does not infer age, market valu
 potential, injuries, or transfer availability.
 """
 from __future__ import annotations
+import hashlib
+import threading
+import time
 from collections import Counter
 from services.api.player_intelligence import PlayerIntelligence, aggregate_player_records
+
+# Egress guard (2026-12-11): profiles() reads the whole catalogue
+# snapshot (players + all statistics + up to 20k lineups + 20k
+# events) and recommendations() called it twice per request; only
+# /api/scouting/players had an endpoint cache, so similar/teams/
+# recommendations re-transferred megabytes every call. Cache the
+# derived list in-process for 300 s, keyed by the store identity
+# plus its catalogue fingerprint, so any write invalidates at once.
+_PROFILES_CACHE = {}
+_PROFILES_LOCK = threading.RLock()
+_PROFILES_TTL = 300
 
 POSITION_GROUPS = {
     "goalkeeper": {"gk", "goalkeeper", "goal-keeper", "keeper"},
@@ -134,6 +148,27 @@ class ScoutingEngine:
         self.store = self.intel.store
 
     def profiles(self):
+        identity = hashlib.sha256(
+            f"{self.store.backend}:{self.store.path or ''}:"
+            f"{hashlib.sha256((self.store.dsn or '').encode()).hexdigest()}"
+            .encode()).hexdigest()
+        try:
+            fingerprint = self.store.catalogue_fingerprint()
+        except Exception:
+            fingerprint = None
+        cache_key = (identity, fingerprint)
+        now = time.time()
+        with _PROFILES_LOCK:
+            hit = _PROFILES_CACHE.get(cache_key)
+            if hit and now - hit[0] < _PROFILES_TTL:
+                return list(hit[1])
+        result = self._profiles_uncached()
+        with _PROFILES_LOCK:
+            _PROFILES_CACHE.clear()
+            _PROFILES_CACHE[cache_key] = (now, result)
+        return list(result)
+
+    def _profiles_uncached(self):
         records_by_player = {}
         # Read through the configured persistence adapter; identities remain explicit.
         import json

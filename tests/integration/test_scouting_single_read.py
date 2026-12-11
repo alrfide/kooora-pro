@@ -61,8 +61,12 @@ class ScoutingSingleReadTests(unittest.TestCase):
 
     def test_profiles_opens_one_connection(self):
         # The old path opened 3 fresh connections (catalogue + lineup
-        # + event); the snapshot needs exactly 1. The engine is built
-        # before the patch, so its init opens are not counted.
+        # + event); the snapshot needs exactly 1. Egress guard
+        # 2026-12-11 adds one tiny catalogue-fingerprint aggregate
+        # before it (dozens of bytes) so repeat calls within 300 s
+        # skip the snapshot transfer entirely: cold = fingerprint +
+        # snapshot (2), warm = fingerprint only (1). The engine is
+        # built before the patch, so its init opens are not counted.
         orig_connect = CanonicalStore._connect
         calls = []
 
@@ -75,7 +79,10 @@ class ScoutingSingleReadTests(unittest.TestCase):
         with mock.patch.object(CanonicalStore, "_connect",
                                counting_connect):
             profiles = self.engine.profiles()
-        self.assertEqual(len(calls), 1)
+            self.assertEqual(len(calls), 2)
+            calls.clear()
+            self.engine.profiles()
+            self.assertEqual(len(calls), 1)
         by_name = {p["player"]: p for p in profiles}
         self.assertEqual(by_name["Abdallah Sima"]["identity"],
                          "derived-from-stored-lineups")
