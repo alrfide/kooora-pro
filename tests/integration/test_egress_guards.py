@@ -105,6 +105,24 @@ class StorePrefilterTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+    def test_health_status_cached_within_ttl(self):
+        server._HEALTH_CACHE.clear()
+        first = server.canonical_store_status()
+        second = server.canonical_store_status()
+        self.assertIs(first, second)
+        self.assertIn("ready", first)
+
+    def test_venue_location_drops_repeated_stadium_name(self):
+        from services.api.seo_pages import _location_node
+        node = _location_node({
+            "venue": "King Fahd International Stadium",
+            "venue_location": "King Fahd International Stadium, Saudi Arabia"})
+        self.assertEqual(node["address"], "Saudi Arabia")
+        node = _location_node({
+            "venue": "Arena MRV", "venue_location": "Belo Horizonte, Brazil"})
+        self.assertEqual(node["address"], "Belo Horizonte, Brazil")
+
+
 class EndpointCacheTests(unittest.TestCase):
     """Hub and talent endpoints must not rebuild per request."""
 

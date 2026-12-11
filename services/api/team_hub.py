@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from services.api.providers.identity import team_key
+from services.api.textutil import fold_search
 
 FINISHED = {'FT', 'AET', 'PEN'}
 GOAL_TYPES = {'goal', 'penalty_goal'}
@@ -560,8 +561,18 @@ def _team_metadata(canonical_db, team_id: str, *, teams=None) -> dict | None:
     attrs = entity.get('attributes') or {}
     if not attrs:
         return None
-    return {'badge': attrs.get('badge'), 'venue': attrs.get('venue'),
-            'venue_location': attrs.get('venue_location'),
+    venue = attrs.get('venue')
+    venue_location = attrs.get('venue_location')
+    if venue and venue_location:
+        # Riyadh anomaly: city slot carried the stadium name, so
+        # venue_location repeats the venue. Drop the repeating
+        # leading segment; keep the honest remainder.
+        segments = [s.strip() for s in str(venue_location).split(',') if s.strip()]
+        if segments and fold_search(segments[0]) == fold_search(str(venue)):
+            segments = segments[1:]
+        venue_location = ', '.join(segments) or None
+    return {'badge': attrs.get('badge'), 'venue': venue,
+            'venue_location': venue_location,
             'formed_year': attrs.get('formed_year'),
             'aliases': attrs.get('aliases') or [],
             'sources': [s.get('source') for s in entity.get('sources', [])]}

@@ -46,6 +46,7 @@ import urllib.parse
 from typing import Any
 
 from services.api.providers.identity import normalize_text, team_key
+from services.api.textutil import fold_search
 
 FINAL_STATUSES = {'FT', 'AET', 'PEN'}
 LIVE_STATUSES = {'1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'}
@@ -669,6 +670,17 @@ def _location_node(match: dict) -> dict | None:
         location = match.get('venue_location')
     if not name:
         return None
+    if location:
+        # Riyadh anomaly (audit list): the source put the stadium
+        # name in the city slot, so address repeated the venue
+        # ("King Fahd International Stadium, Saudi Arabia" as the
+        # address of King Fahd International Stadium). Drop a
+        # leading segment that merely repeats the venue name; keep
+        # the honest remainder, invent nothing.
+        segments = [s.strip() for s in str(location).split(',') if s.strip()]
+        if segments and fold_search(segments[0]) == fold_search(name):
+            segments = segments[1:]
+        location = ', '.join(segments) or None
     node = {'@type': 'Place', 'name': name}
     if location and str(location).strip():
         node['address'] = str(location).strip()

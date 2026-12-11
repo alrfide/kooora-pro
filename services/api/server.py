@@ -524,13 +524,36 @@ def topology_status():
  return {'mode':'single_instance','primary_database':backend,'ready':True,
          'reason':None}
 
+# Egress/latency guard (2026-12-11): /api/health measured ~4 s live
+# because canonical counts + the postgres probe each open a fresh
+# pooler connection (~3 s TCP+TLS+SCRAM) per call, and audit probes
+# hit health every cycle. Cache both answers 30 s in-process;
+# /api/health/ping stays the featherweight liveness path, and a
+# store outage still surfaces within half a minute.
+_HEALTH_CACHE={}
+_HEALTH_CACHE_TTL=30
+
+def _health_cached(key, producer):
+ now=time.time()
+ hit=_HEALTH_CACHE.get(key)
+ if hit is None or now-hit[0]>=_HEALTH_CACHE_TTL:
+  hit=(now,producer())
+  _HEALTH_CACHE[key]=hit
+ return hit[1]
+
 def canonical_store_status():
+ return _health_cached('canonical', _canonical_store_status_uncached)
+
+def _canonical_store_status_uncached():
  try:
   store=CanonicalStore(CANONICAL_DB)
   return {'backend':store.backend,'ready':True,'counts':store.counts()}
  except Exception as exc:
   return {'backend':os.getenv('KOOORA_CANONICAL_BACKEND','sqlite'),'ready':False,
           'error':type(exc).__name__}
+
+def postgres_probe_cached():
+ return _health_cached('postgres', postgres_probe)
 
 def ensure_user_premium_columns(c):
  """Phase 9: entitlement columns on users for stores created before
@@ -1359,7 +1382,7 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json({'service':'kooora-pro','database':{'engine':PRIMARY_STORE.backend,'ready':True,'counts':db_counts},
        'cache':{'backend':APP_CACHE.backend},'sessions':{'admin_backend':TOKENS.backend,'user_backend':USER_TOKENS.backend},
         'stream_events':STREAM_BUS.health(),'topology':topology_status(),
-        'canonical_store':canonical_store_status(),'postgres':postgres_probe(),'provider':{
+        'canonical_store':canonical_store_status(),'postgres':postgres_probe_cached(),'provider':{
        'configured':bool(API_KEY) or espn_enabled(),'mode':provider_mode()},
        'http':counters,'player_profiles':{'endpoint':'/api/hub/players/{id}',
        'intelligence_endpoint':'/api/hub/players/{id}/intelligence',
@@ -1368,7 +1391,7 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json({'error':'monitoring snapshot unavailable','detail':type(exc).__name__},503)
   if p.path=='/api/health':
    canonical_status=canonical_store_status()
-   return self.send_json({'ok':canonical_status['ready'],'service':'kooora-pro','mode':provider_mode(),'provider':'espn' if espn_enabled() else ('api-football' if API_KEY else None),'database':PRIMARY_STORE.backend,'canonical_store':canonical_status,'provider_configured':bool(API_KEY) or espn_enabled(),'cache_backend':APP_CACHE.backend,'session_backend':USER_TOKENS.backend,'postgres':postgres_probe(),'engine':ENGINE.health_snapshot()},200 if canonical_status['ready'] else 503)
+   return self.send_json({'ok':canonical_status['ready'],'service':'kooora-pro','mode':provider_mode(),'provider':'espn' if espn_enabled() else ('api-football' if API_KEY else None),'database':PRIMARY_STORE.backend,'canonical_store':canonical_status,'provider_configured':bool(API_KEY) or espn_enabled(),'cache_backend':APP_CACHE.backend,'session_backend':USER_TOKENS.backend,'postgres':postgres_probe_cached(),'engine':ENGINE.health_snapshot()},200 if canonical_status['ready'] else 503)
   if p.path=='/api/health/ready':
    try:
     with connect() as c:
