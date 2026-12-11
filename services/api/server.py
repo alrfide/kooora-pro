@@ -1548,13 +1548,16 @@ class Handler(SimpleHTTPRequestHandler):
    try:
     minimum=max(1,min(1000,int(q.get('min_appearances',['5'])[0])))
     limit=max(1,min(100,int(q.get('limit',['25'])[0])))
+    # Egress guard (2026-12-11): bulk candidates (two reads) plus
+    # the intelligence-board cache; this used to run 500 per-player
+    # reports, each pulling the whole statistics table.
+    _tk=f"int:hub-talent:{minimum}:{limit}"
+    _th=APP_CACHE.get(_tk)
+    if isinstance(_th,dict):return self.send_json(_th)
     engine=PlayerIntelligence(CANONICAL_DB)
-    candidates=[]
-    for player in engine.store.list_entities('player',500):
-     report=engine.report(player['id'])
-     if report:
-      candidates.append({'player_id':player['id'],'player':player['display_name'],'overall':report['overall']})
-    return self.send_json(discover_talent(candidates,minimum,limit))
+    result=discover_talent(engine.talent_candidates(500),minimum,limit)
+    APP_CACHE.set(_tk,result,INTELLIGENCE_TTL)
+    return self.send_json(result)
    except (ValueError,TypeError) as exc:return self.send_json({'error':str(exc)},400)
   if p.path=='/api/scouting/players':
    from services.api.scouting import ScoutingEngine
@@ -1701,8 +1704,18 @@ class Handler(SimpleHTTPRequestHandler):
    # stats, all aggregated from stored records only.
    team_ref=urllib.parse.unquote(p.path[len('/api/teams/'):-len('/hub')])
    if not team_ref or '/' in team_ref:return self.send_json({'error':'invalid team route'},404)
+   # Egress guard (2026-12-11): one hub build reads the whole
+   # player/team catalogue plus up to 20k lineup payloads from
+   # Supabase; the hub is stored-data only, so cache it like the
+   # intelligence boards instead of rebuilding per request (the
+   # 20 s response cache left every audit probe and most visits
+   # cold). 404s are not cached.
+   _hk=f"hub:team:{team_ref.casefold()}"
+   _hh=APP_CACHE.get(_hk)
+   if isinstance(_hh,dict):return self.send_json({'item':_hh})
    hub=team_hub_module.build_team_hub(connect,CANONICAL_DB,team_ref)
    if hub is None:return self.send_json({'error':'team not found'},404)
+   APP_CACHE.set(_hk,hub,INTELLIGENCE_TTL)
    return self.send_json({'item':hub})
   if p.path=='/api/teams':
    # Phase 6: engine team_metadata cache over an indexed SQL read

@@ -110,24 +110,57 @@ class PlayerIntelligence:
     def __init__(self, database_path=None, *, backend=None, dsn=None):
         self.store = CanonicalStore(database_path, backend=backend, dsn=dsn)
 
+    @staticmethod
+    def _expand_statistics_row(row):
+        """Yield (player_id, record) for every linked player in a row."""
+        payload = json.loads(row["payload_json"])
+        values = payload.get("players", []) if isinstance(payload.get("players"), list) else [payload]
+        for index, value in enumerate(values):
+            if not isinstance(value, dict):
+                continue
+            player_id = str(value.get("player_id") or value.get("canonical_player_id") or "")
+            if not player_id:
+                continue
+            record = dict(value)
+            record.setdefault("source", row["source"])
+            record.setdefault("record_id", f'{row["external_id"]}:{index}')
+            record.setdefault("fixture_id", payload.get("fixture_id"))
+            record.setdefault("season", payload.get("season"))
+            record.setdefault("competition", payload.get("competition"))
+            record.setdefault("played_at", payload.get("played_at") or payload.get("date"))
+            yield player_id, record
+
     def records_for_player(self, player_id):
-        """Read statistics records through the configured persistence adapter."""
-        rows = []
+        """Read statistics records through the configured persistence adapter.
+
+        Egress guard (2026-12-11): the store prefilters payloads
+        mentioning this player in SQL; the exact match below is
+        unchanged. Previously every report pulled the whole
+        statistics table across the wire."""
+        return [record for pid, record in
+                (pair for row in self.store.statistics_source_records(mention=str(player_id))
+                 for pair in self._expand_statistics_row(row))
+                if pid == str(player_id)]
+
+    def talent_candidates(self, player_limit=500):
+        """Bulk talent-board candidates in two reads, not 500 reports.
+
+        Egress guard (2026-12-11): /api/hub/talent used to call
+        report() for each of 500 players, and each report pulled the
+        whole statistics table -- 500 full-table transfers per
+        request. One catalogue read plus one statistics scan grouped
+        in Python returns the identical candidates."""
+        players = self.store.list_entities('player', player_limit)
+        grouped = defaultdict(list)
         for row in self.store.statistics_source_records():
-            payload = json.loads(row["payload_json"])
-            values = payload.get("players", []) if isinstance(payload.get("players"), list) else [payload]
-            for index, value in enumerate(values):
-                if not isinstance(value, dict) or str(value.get("player_id") or value.get("canonical_player_id") or "") != str(player_id):
-                    continue
-                record = dict(value)
-                record.setdefault("source", row["source"])
-                record.setdefault("record_id", f'{row["external_id"]}:{index}')
-                record.setdefault("fixture_id", payload.get("fixture_id"))
-                record.setdefault("season", payload.get("season"))
-                record.setdefault("competition", payload.get("competition"))
-                record.setdefault("played_at", payload.get("played_at") or payload.get("date"))
-                rows.append(record)
-        return rows
+            for pid, record in self._expand_statistics_row(row):
+                grouped[pid].append(record)
+        candidates = []
+        for player in players:
+            report = aggregate_player_records(player['id'], grouped.get(player['id'], []))
+            candidates.append({'player_id': player['id'], 'player': player['display_name'],
+                               'overall': report['overall']})
+        return candidates
 
     def report(self, player_id):
         player = self.store.get_entity("player", player_id)

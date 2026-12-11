@@ -516,12 +516,24 @@ class CanonicalStore:
             return ([{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows],total)
 
     def list_match_details(self, fixture_id: str, limit: int=300) -> list[dict]:
-        """Return stored event/lineup/statistics payloads for one source fixture ID."""
+        """Return stored event/lineup/statistics payloads for one source fixture ID.
+
+        Egress guard (2026-12-11, Supabase quota): this used to pull
+        the ``limit*5`` most recent payload rows (5,000 at the match
+        centre's limit) across the wire and filter by fixture in
+        Python -- megabytes of payload_json per centre request, and
+        details older than that window silently vanished. The LIKE
+        prefilter (pattern as a bound parameter, wildcards escaped)
+        returns only payloads mentioning this fixture; the exact
+        Python check below is unchanged, so results are identical
+        or better (no recency window)."""
         limit=max(1,min(int(limit),1000))
+        needle='%' + str(fixture_id).replace('\\','\\\\').replace('%','\\%').replace('_','\\_') + '%'
         with self._connect() as db:
             rows=db.execute("SELECT source,entity_type,external_id,payload_json,last_seen_at "
                 "FROM source_record WHERE entity_type IN ('event','lineup','statistics') "
-                "ORDER BY last_seen_at DESC LIMIT ?",(limit*5,)).fetchall()
+                "AND payload_json LIKE ? ESCAPE '\\' "
+                "ORDER BY last_seen_at DESC LIMIT ?",(needle,limit*5)).fetchall()
         items=[]
         for row in rows:
             payload=_loads_object(row['payload_json'])
@@ -536,10 +548,22 @@ class CanonicalStore:
     def counts(self) -> dict[str,int]:
         with self._connect() as db:
             return {table:db.execute(f'SELECT COUNT(*) AS count FROM {table}').fetchone()['count'] for table in ('canonical_entity','source_record','entity_link','sync_run','sync_error')}
-    def statistics_source_records(self) -> list[dict]:
-        """Return statistics source records in stable order for player analytics."""
+    def statistics_source_records(self, mention: str | None=None) -> list[dict]:
+        """Return statistics source records in stable order for player analytics.
+
+        Egress guard (2026-12-11): with ``mention`` set, only payloads
+        containing that string cross the wire (bound-parameter LIKE,
+        wildcards escaped); callers keep their exact Python filter,
+        so results are unchanged. Without it the whole table is
+        returned, as before, for bulk aggregation."""
         with self._connect() as db:
-            rows=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics' ORDER BY last_seen_at").fetchall()
+            if mention:
+                needle='%' + str(mention).replace('\\','\\\\').replace('%','\\%').replace('_','\\_') + '%'
+                rows=db.execute("SELECT source,external_id,payload_json FROM source_record "
+                    "WHERE entity_type='statistics' AND payload_json LIKE ? ESCAPE '\\' "
+                    "ORDER BY last_seen_at",(needle,)).fetchall()
+            else:
+                rows=db.execute("SELECT source,external_id,payload_json FROM source_record WHERE entity_type='statistics' ORDER BY last_seen_at").fetchall()
             return [dict(row) for row in rows]
 
     def source_records_fingerprint(self, source: str, entity_types) -> tuple[int, int]:
