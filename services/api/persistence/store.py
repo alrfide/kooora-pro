@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from services.api.textutil import fold_accents
+from services.api.textutil import fold_accents, fold_search, search_match
 
 SCHEMA = '''
 PRAGMA foreign_keys=ON;
@@ -492,27 +492,50 @@ class CanonicalStore:
         if entity_type not in {'league','team','player'}:
             raise PersistenceError('unsupported public entity type')
         limit=max(1,min(int(limit),100)); offset=max(0,int(offset))
-        needle=f'%{query.strip()}%'
         with self._connect() as db:
             operator = "ILIKE" if self.backend == "postgres" else "LIKE"
-            total=db.execute(f'SELECT COUNT(*) AS count FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?',(entity_type,needle)).fetchone()['count']
-            rows=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
-                FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?
-                ORDER BY display_name LIMIT ? OFFSET ?""",(entity_type,needle,limit,offset)).fetchall()
+
+            def _sql_page(term):
+                needle=f'%{term}%'
+                total=db.execute(f'SELECT COUNT(*) AS count FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?',(entity_type,needle)).fetchone()['count']
+                rows=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
+                    FROM canonical_entity WHERE entity_type=? AND display_name {operator} ?
+                    ORDER BY display_name LIMIT ? OFFSET ?""",(entity_type,needle,limit,offset)).fetchall()
+                return rows,total
+
+            rows,total=_sql_page(query.strip())
+            if total == 0:
+                # Hyphen/underscore variant (audit defect 2026-12-11):
+                # 'real-madrid' must find 'Real Madrid' in SQL before
+                # any full scan is considered.
+                variant=re.sub(r'[-_]+',' ',query.strip())
+                variant=' '.join(variant.split())
+                if variant and variant != query.strip():
+                    rows,total=_sql_page(variant)
             if total == 0:
                 # Accent-insensitive fallback (daily audit cycle 81): SQL
                 # LIKE/ILIKE cannot fold accents portably, so when the
-                # exact match finds nothing, scan the (small) entity list
-                # in Python with folded comparison. 'Mbappe' finds
-                # 'Mbappé'; 'Atletico' finds 'Atlético-MG'. Runs only on
-                # zero exact hits, so exact-match behaviour is unchanged.
-                folded=fold_accents(query.strip())
-                if folded:
-                    all_rows=db.execute("""SELECT id,entity_type,display_name,attributes_json,updated_at
+                # exact match finds nothing, scan the entity list in
+                # Python with folded comparison. 'Mbappe' finds
+                # 'Mbappé'; 'Atletico' finds 'Atlético-MG'; 'debruyne'
+                # finds 'De Bruyne' (search_match, 2026-12-11). Runs
+                # only on zero exact hits, so exact-match behaviour is
+                # unchanged. Egress guard: the scan reads id+name
+                # only; full rows are fetched for the matched page.
+                if fold_search(query.strip()):
+                    index=db.execute("""SELECT id,display_name
                         FROM canonical_entity WHERE entity_type=? ORDER BY display_name""",(entity_type,)).fetchall()
-                    matched=[row for row in all_rows if folded in fold_accents(row['display_name'])]
+                    matched=[row for row in index if search_match(row['display_name'],query.strip())]
                     total=len(matched)
-                    rows=matched[offset:offset+limit]
+                    page=matched[offset:offset+limit]
+                    rows=[]
+                    if page:
+                        marks=','.join('?' for _ in page)
+                        full=db.execute(f"""SELECT id,entity_type,display_name,attributes_json,updated_at
+                            FROM canonical_entity WHERE id IN ({marks})""",
+                            tuple(row['id'] for row in page)).fetchall()
+                        by_id={row['id']:row for row in full}
+                        rows=[by_id[row['id']] for row in page if row['id'] in by_id]
             return ([{**dict(row),'attributes':_loads_object(row['attributes_json']) or {}} for row in rows],total)
 
     def list_match_details(self, fixture_id: str, limit: int=300) -> list[dict]:

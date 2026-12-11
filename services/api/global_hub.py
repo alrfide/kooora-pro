@@ -5,7 +5,7 @@ from datetime import date
 from services.api.persistence import CanonicalStore
 from services.api.providers import espn as espn_provider
 from services.api.providers.identity import team_key
-from services.api.textutil import fold_accents
+from services.api.textutil import fold_accents, search_match
 
 
 def _stored_league_id(value):
@@ -149,16 +149,11 @@ class GlobalDataHub:
         needle = (query or '').strip()
         if not needle:
             return items
-        lowered = needle.casefold()
-        matched = [it for it in items
-                   if lowered in (it.get('display_name') or '').casefold()]
-        if matched:
-            return matched
-        folded = fold_accents(needle)
-        if folded:
-            return [it for it in items
-                    if folded in fold_accents(it.get('display_name') or '')]
-        return []
+        # search_match (2026-12-11): hyphen/space and missing-space
+        # spellings ('real-madrid', 'debruyne') match like the
+        # accent-folded form always did.
+        return [it for it in items
+                if search_match(it.get('display_name') or '', needle)]
 
     def search(self, entity_type, query='', limit=50, offset=0, team_id=None, league_id=None):
         if entity_type not in {'league','team','player'}:

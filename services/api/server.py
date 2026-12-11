@@ -18,7 +18,7 @@ from services.api import analytics as analytics_module
 from services.api.cache.redis_cache import Cache
 from services.api.cache.response_cache import ResponseCache
 from services.api import env as env_config
-from services.api.textutil import fold_accents
+from services.api.textutil import fold_accents, fold_search, search_expansions, search_match
 from services.api.arabic_names import arabic_names, contains_arabic
 from services.api.http import cache_policy
 from services.api.auth.session_store import SessionStore
@@ -62,7 +62,12 @@ _INDEX_SHELL_CACHE={}
 METRICS_LOCK=threading.Lock(); HTTP_REQUESTS=0; HTTP_ERRORS=0
 APP_CACHE=Cache(prefix='kooora:api:', default_ttl=env_config.integer('API_CACHE_TTL',20,minimum=0))
 RESPONSE_CACHE=ResponseCache(ttl=env_config.integer('API_HTTP_TTL',20,minimum=0))
-SEARCH_CACHE_TTL=env_config.integer('SEARCH_CACHE_TTL',30,minimum=0)
+# Egress guard (2026-12-11): search answers are stored-data only and
+# each uncached search reads three catalogues; 300 s (the intelligence
+# TTL) instead of 30 s cuts repeat-search transfers ~10x. Match
+# status inside results may lag minutes -- acceptable, search is not
+# a live-scores surface.
+SEARCH_CACHE_TTL=env_config.integer('SEARCH_CACHE_TTL',300,minimum=0)
 
 REQUIRE_SHARED_SESSIONS=env_config.boolean('SESSION_STORE_REQUIRE_REDIS',False)
 REQUIRE_DISTRIBUTED_EVENTS=env_config.boolean('STREAM_EVENTS_REQUIRE_REDIS',False)
@@ -406,7 +411,8 @@ def _search_rank(item,needle):
  else:names=[str(item.get('name') or '')]
  best=4
  for raw in names:
-  folded=fold_accents(raw).strip()
+  folded=fold_search(raw).strip()
+  needle=fold_search(needle)
   if not folded:continue
   if folded==needle:rank=0
   elif needle in folded.split():rank=1
@@ -1189,7 +1195,7 @@ class Handler(SimpleHTTPRequestHandler):
   if kind in {'all','match'}:
    for m in items:
     home=str(m.get('home','')); away=str(m.get('away','')); league_name=str(m.get('league',''))
-    if needle in fold_accents(' '.join((home,away,league_name))):
+    if search_match(' '.join((home,away,league_name)),term):
      results.append({'type':'match','id':m.get('id'),'home':home,'away':away,'league':league_name,'kickoff':m.get('kickoff'),'status':m.get('status'),'demo':bool(m.get('demo',False))})
   if kind in {'all','player','team','league'}:
    canonical_counts={}
@@ -1218,7 +1224,12 @@ class Handler(SimpleHTTPRequestHandler):
    # data only, never invented; canonical stays primary, so this runs
    # only when it returned zero for that kind.
    for entity_kind in (['player','team','league'] if kind=='all' else [kind]):
-    if canonical_counts.get(entity_kind,0)>0:continue
+    # Players always merge the derived list (audit defect
+    # 2026-12-11): canonical holding *some* Salahs suppressed the
+    # fallback entirely, so Mohamed Salah -- present in stored
+    # lineups -- never appeared. Derived rows dedupe against
+    # canonical names below; team/league keep zero-only fallback.
+    if entity_kind!='player' and canonical_counts.get(entity_kind,0)>0:continue
     try:
      if entity_kind in {'team','league'}:
       table='teams' if entity_kind=='team' else 'leagues'
@@ -1255,7 +1266,7 @@ class Handler(SimpleHTTPRequestHandler):
       if _all_derived is None:
        _all_derived = derived_player_profiles(_store)
        APP_CACHE.set(_derived_key, _all_derived, INTELLIGENCE_TTL)
-      derived = [p for p in _all_derived if fold_accents(term) in fold_accents(p['player'])]
+      derived = [p for p in _all_derived if search_match(p['player'],term)]
       # Audit cycle 120: players known only from stored goal events
       # (OpenLigaDB / football-json scorers) have no ESPN records, so
       # the derivation above misses them and search could not find the
@@ -1265,11 +1276,17 @@ class Handler(SimpleHTTPRequestHandler):
       with connect() as _c: _pairs=_events_table_player_pairs(_c)
       _seen={p['player_id'] for p in derived}
       for _name,_team in _pairs:
-       if not _name or fold_accents(term) not in fold_accents(_name): continue
+       if not _name or not search_match(_name,term): continue
        _pid=derived_player_id(_name,_team)
        if _pid in _seen: continue
        _seen.add(_pid)
        derived.append({'player_id':_pid,'player':_name})
+      # Dedupe against canonical players already in results: the
+      # same person must not appear twice under two ids.
+      _known_names={fold_search(str(x.get('name') or '')) for x in results if x.get('type')=='player'}
+      _known_ids={str(x.get('id')) for x in results if x.get('type')=='player'}
+      derived=[p for p in derived if str(p['player_id']) not in _known_ids
+               and fold_search(p['player']) not in _known_names]
       results.extend({'type':'player','id':p['player_id'],'name':p['player'],'country':''} for p in derived[:limit])
     except Exception as exc:
      print('Search catalogue fallback unavailable:',type(exc).__name__)
@@ -1398,6 +1415,13 @@ class Handler(SimpleHTTPRequestHandler):
    if cached is not None:return self.send_json(cached)
    items,source=self.matches(); needle=fold_accents(term)
    results=self._search_collect(items,term,kind,limit)
+   # Abbreviation expansion (audit defect 2026-12-11): 'psg' found
+   # nothing; search the expanded name too, deduped by type+id.
+   for expanded in search_expansions(term):
+    _seen_keys={(x.get('type'),str(x.get('id'))) for x in results}
+    for row in self._search_collect(items,expanded,kind,limit):
+     if (row.get('type'),str(row.get('id'))) not in _seen_keys:
+      results.append(row)
    if contains_arabic(term):
     # Arabic expansion (cycle 111): the site is Arabic-first and the
     # search overlay sends the typed query verbatim, but stored names
